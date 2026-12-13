@@ -18,7 +18,7 @@ TASK: $1"
 
 [ "${1:-}" = "--gen" ] && { ai_gen "${2:-}"; exit; }
 
-req=$(printf '' | dmenu -i -l 10 -p "cmd:") || exit 0
+if [ "${1:-}" = "--prompt" ]; then req=${2:-}; else req=$(printf '' | dmenu -i -l 10 -p "cmd:") || exit 0; fi
 [ -n "$req" ] || exit 0
 notify-send -t 4000 "Claude" "thinking…"
 cmd=$(ai_gen "$req")

@@ -13,7 +13,7 @@ if [ "${AI_ASK_DRY:-}" = 1 ]; then
 	q=${AI_ASK_Q:-test question}
 	out=$(mktemp) && printf '%s\n' "${AI_ASK_FAKE:-fake answer}" >"$out" && append_trail "$q" "$out"; rm -f "$out"; exit
 fi
-q=$(printf '' | dmenu -i -l 10 -p "λ ask:") || exit 0
+if [ "${1:-}" = "--q" ]; then q=${2:-}; else q=$(printf '' | dmenu -i -l 10 -p "λ ask:") || exit 0; fi
 [ -n "$q" ] || exit 0
 out=$(mktemp "${TMPDIR:-/tmp}/ai-ask.XXXXXX") || exit 1
 trap 'rm -f "$out"' EXIT

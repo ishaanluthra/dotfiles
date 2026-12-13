@@ -1,0 +1,126 @@
+#!/bin/bash
+# hud: rofi-style launcher on dmenu. windows, apps, PATH cmds + prefixes = > / ! and Claude fallback.
+# usage: hud | hud --list | HUD_DRY=1 hud --route "<text>"
+set -u
+CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/hud
+APPS=$CACHE/apps
+DIRS=(/usr/share/applications "$HOME/.local/share/applications")
+HEAD=$'✦ ask claude…\n◇ act on selection\n▣ explain screenshot\n≡ windows'
+
+build_apps() {
+	mkdir -p "$CACHE"
+	local f=() d
+	for d in "${DIRS[@]}"; do [ -d "$d" ] && f+=("$d"/*.desktop); done
+	[ ${#f[@]} -gt 0 ] || { : >"$APPS"; return; }
+	awk '
+	function emit() { if (id != "" && n != "" && !nd && !hid && !seen[id]++) print "app  " n " · " id }
+	FNR==1 { emit(); id=FILENAME; sub(/.*\//,"",id); sub(/\.desktop$/,"",id); n=""; nd=0; hid=0; sec=0 }
+	/^\[/ { sec = ($0=="[Desktop Entry]"); next }
+	!sec { next }
+	/^Name=/ && n=="" { n=substr($0,6) }
+	/^NoDisplay=true/ { nd=1 }
+	/^Hidden=true/ { hid=1 }
+	END { emit() }' "${f[@]}" | sort -f >"$APPS.tmp" && mv "$APPS.tmp" "$APPS"
+}
+
+apps_stale() {
+	[ -f "$APPS" ] || return 0
+	local d
+	for d in "${DIRS[@]}"; do [ -d "$d" ] && [ "$d" -nt "$APPS" ] && return 0; done
+	return 1
+}
+
+list() {
+	printf '%s\n' "$HEAD"
+	if command -v win-overview >/dev/null; then win-overview --list 2>/dev/null | awk -F'\t' 'NF{print "win  " $0}'; fi
+	apps_stale && build_apps
+	cat "$APPS" 2>/dev/null
+	dmenu_path 2>/dev/null | sed 's/^/run  /'
+}
+
+calc() {
+	local e=$1 r chk
+	if command -v qalc >/dev/null; then r=$(qalc -t "$e" 2>/dev/null)
+	elif command -v bc >/dev/null; then r=$(printf '%s\n' "$e" | BC_LINE_LENGTH=0 bc -l 2>/dev/null)
+	else
+		e=${e//pi/3.14159265358979}
+		chk=$(printf '%s' "$e" | sed -E 's/(sqrt|sin|cos|exp|log|int|atan2)//g')
+		case "$chk" in *[a-df-zA-DF-Z_\"\;\{\}\$\#\\]*|"") return 1 ;; esac
+		r=$(awk "BEGIN{printf \"%.12g\", $e}" 2>/dev/null)
+	fi
+	[ -n "$r" ] && printf '%s\n' "$r"
+}
+
+files() {
+	local q=$1 sel
+	if command -v fd >/dev/null; then
+		sel=$(fd -H -d 6 -E .cache -E .git -E node_modules -i --base-directory "$HOME" -- "$q" 2>/dev/null | head -n 2000 | dmenu -i -l 12 -p '/')
+	else
+		sel=$(find "$HOME" -maxdepth 6 \( -name .cache -o -name .git -o -name node_modules \) -prune -o -iname "*$q*" -print 2>/dev/null | head -n 2000 | sed "s|^$HOME/||" | dmenu -i -l 12 -p '/')
+	fi
+	[ -n "$sel" ] && setsid -f xdg-open "$HOME/$sel" >/dev/null 2>&1
+}
+
+launch_app() {
+	local id=$1 f d x
+	if command -v gtk-launch >/dev/null; then setsid -f gtk-launch "$id" >/dev/null 2>&1; return; fi
+	for d in "${DIRS[@]}"; do [ -f "$d/$id.desktop" ] && f=$d/$id.desktop && break; done
+	[ -n "${f:-}" ] || return 1
+	x=$(sed -n '/^\[Desktop Entry\]/,/^\[/{s/^Exec=//p}' "$f" | head -n 1 | sed -E 's/ ?%[a-zA-Z]//g; s/%%/%/g')
+	setsid -f sh -c "$x" >/dev/null 2>&1
+}
+
+# decide(text): prints "kind<TAB>arg"
+decide() {
+	local t=$1 line
+	case "$t" in
+		"✦ ask claude…") printf 'ask-i\t\n'; return ;;
+		"◇ act on selection") printf 'clip\t\n'; return ;;
+		"▣ explain screenshot") printf 'shot\t\n'; return ;;
+		"≡ windows") printf 'overview\t\n'; return ;;
+		"win  "*) printf 'win\t%s\n' "${t##*$'\t'}"; return ;;
+		"app  "*) printf 'app\t%s\n' "${t##* · }"; return ;;
+		"run  "*) printf 'run\t%s\n' "${t#run  }"; return ;;
+	esac
+	case "$t" in
+		=*) printf 'calc\t%s\n' "$(sed -E 's/^=[[:space:]]*//' <<<"$t")"; return ;;
+		">"*) printf 'cmd\t%s\n' "$(sed -E 's/^>[[:space:]]*//' <<<"$t")"; return ;;
+		/*) printf 'files\t%s\n' "$(sed -E 's|^/[[:space:]]*||' <<<"$t")"; return ;;
+		!*) printf 'sh\t%s\n' "$(sed -E 's/^![[:space:]]*//' <<<"$t")"; return ;;
+	esac
+	# exact (case-insens) name match against app names, run cmds, window classes
+	line=$(list | awk -v q="$t" 'BEGIN{q=tolower(q)} /^app  /{n=substr($0,6); sub(/ · [^ ]*$/,"",n); if(tolower(n)==q){print; exit}} /^run  /{if(tolower(substr($0,6))==q){print; exit}}')
+	if [ -n "$line" ]; then decide "$line"; return; fi
+	printf 'ask\t%s\n' "$t"
+}
+
+act() {
+	local kind=${1%%$'\t'*} arg=${1#*$'\t'} r
+	if [ "${HUD_DRY:-}" = 1 ]; then printf '%s: %s\n' "$kind" "$arg"; return; fi
+	case $kind in
+		ask-i) exec ai-ask ;;
+		clip) exec ai-clip ;;
+		shot) exec ai-shot ;;
+		overview) exec win-overview ;;
+		win) exec xdotool windowactivate "$arg" ;;
+		app) launch_app "$arg" ;;
+		run) setsid -f sh -c "$arg" >/dev/null 2>&1 ;;
+		calc)
+			if r=$(calc "$arg"); then
+				printf '%s' "$r" | xclip -selection clipboard
+				notify-send -t 5000 "= $arg" "$r  (copied)"
+			else notify-send -u critical "hud" "cannot calculate: $arg"; fi ;;
+		cmd) exec ai-cmd --prompt "$arg" ;;
+		files) files "$arg" ;;
+		sh) setsid -f kitty --hold sh -c "$arg" >/dev/null 2>&1 ;;
+		ask) exec ai-ask --q "$arg" ;;
+	esac
+}
+
+case "${1:-}" in
+	--list) list; exit ;;
+	--route) act "$(decide "${2:-}")"; exit ;;
+esac
+sel=$(list | dmenu -i -l 12 -p 'λ') || exit 0
+[ -n "$sel" ] || exit 0
+act "$(decide "$sel")"

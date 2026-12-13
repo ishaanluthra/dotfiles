@@ -2,4 +2,4 @@
 # sb-clock: greek weekday + day + time. click -> calendar notification
 case "${BLOCK_BUTTON:-}" in 1) notify-send "$(cal)" ;; esac
 days=(Κυρ Δευ Τρι Τετ Πεμ Παρ Σαβ)
-printf '^c#8a8d8d^%s ^c#d4d6d6^%s^d^\n' "${days[$(date +%w)]}" "$(date '+%d · %H:%M')"
+printf '^c#8a8d8d^%s ^c#d4d6d6^%s^d^  \n' "${days[$(date +%w)]}" "$(date '+%d · %H:%M')"

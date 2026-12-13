@@ -14,7 +14,7 @@ build_list() {
 		else
 			tn='?'
 		fi
-		printf '%s · %s · %s\t%s\n' "$tn" "${c:-?}" "${t:-?}" "$id"
+		printf '%s  ·  %s\t%s\n' "${c:-?}" "${t:-?}" "$id"
 	done
 }
 if [ "${1:-}" = --list ]; then build_list; exit 0; fi

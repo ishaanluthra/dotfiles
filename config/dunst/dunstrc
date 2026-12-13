@@ -1,5 +1,5 @@
 [global]
-    font = Hack 13
+    font = Hack 12
     origin = top-right
     offset = 16x40
     width = 360

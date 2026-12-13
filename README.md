@@ -25,7 +25,7 @@ Arch packages:
 
 ## Install
 
-    git clone <this repo> ~/dotfiles
+    git clone https://github.com/ishaanluthra/dotfiles ~/dotfiles
     cd ~/dotfiles
     ./install.sh
 

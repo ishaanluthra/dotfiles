@@ -1,0 +1,51 @@
+#!/bin/bash
+# proj: tmux-sessionizer. pick dir in ~/doc/* ~/.src/* or live tmux session.
+# usage: proj [name] | proj --list
+set -u
+dirs() {
+	local d
+	for d in "$HOME"/doc/* "$HOME"/.src/*; do
+		[ -d "$d" ] && printf '%s\n' "$d"
+	done
+}
+list() {
+	tmux list-sessions -F '● #S' 2>/dev/null
+	dirs | while IFS= read -r d; do printf '%s\t%s\n' "${d##*/}" "$d"; done | awk -F'\t' '{print $1 "  " $2}' | sed "s|$HOME|~|"
+}
+[ "${1:-}" = --list ] && { list; exit 0; }
+
+sel=${1:-}
+if [ -z "$sel" ]; then
+	sel=$(list | dmenu -i -l 12 -p 'proj') || exit 0
+	[ -n "$sel" ] || exit 0
+fi
+dir=""
+case "$sel" in
+	"● "*) name=${sel#● } ;;
+	*"  ~/"*) dir=$HOME/${sel#*  ~/}; name=${dir##*/} ;;
+	*)
+		name=$sel
+		if ! tmux has-session -t "=${name//./_}" 2>/dev/null; then
+			for d in "$HOME/doc/$name" "$HOME/.src/$name"; do
+				[ -d "$d" ] && { dir=$d; break; }
+			done
+			[ -n "$dir" ] || { notify-send proj "no such project: $name" 2>/dev/null; exit 1; }
+		fi ;;
+esac
+name=${name//./_}
+if ! tmux has-session -t "=$name" 2>/dev/null; then
+	[ -n "$dir" ] || { notify-send proj "no dir for $name" 2>/dev/null; exit 1; }
+	tmux new-session -d -s "$name" -c "$dir" -n code "nvim .; exec \"\${SHELL:-zsh}\"" || exit 1
+	if command -v claude >/dev/null 2>&1; then
+		tmux split-window -h -t "=$name:code" -c "$dir" claude
+	else
+		tmux split-window -h -t "=$name:code" -c "$dir"
+	fi
+	tmux select-pane -t "=$name:code.{left}"
+	tmux new-window -t "=$name:" -n sh -c "$dir"
+	tmux select-window -t "=$name:code"
+fi
+[ "${PROJ_NOATTACH:-}" = 1 ] && exit 0
+w=$(xdotool search --name "^tmux:$name\$" 2>/dev/null | head -n 1)
+if [ -n "$w" ]; then xdotool windowactivate "$w"
+else setsid -f kitty --title "tmux:$name" tmux attach -t "=$name" >/dev/null 2>&1; fi

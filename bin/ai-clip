@@ -34,7 +34,7 @@ out=$(mktemp "${TMPDIR:-/tmp}/ai-clip.XXXXXX") || exit 1
 trap 'rm -f "$out"' EXIT
 notify-send -t 4000 "Claude" "thinking…"
 set -- claude -p
-[ -n "${AI_MODEL:=sonnet}" ] && set -- "$@" --model "$AI_MODEL"
+[ -n "${AI_MODEL:=haiku}" ] && set -- "$@" --model "$AI_MODEL"
 err=$(mktemp "${TMPDIR:-/tmp}/ai-clip.err.XXXXXX") || exit 1
 trap 'rm -f "$out" "$err"' EXIT
 timeout 120 "$@" "$prompt" </dev/null >"$out" 2>"$err"

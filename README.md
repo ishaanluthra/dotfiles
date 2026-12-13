@@ -77,3 +77,15 @@ Upstream licenses are kept in each source directory.
 | Print / Shift+Print / Ctrl+Print | area to clipboard / full to ~/pics/screens / full to clipboard |
 
 Extra packages: clipmenu unclutter playerctl spotify-player flameshot xcb-util (xcb-res for swallow).
+
+## Round one (v5)
+
+| Key / prefix | Action |
+|---|---|
+| Alt+g / `@ name` in hud | project switcher: tmux session per project (nvim | claude, plus a shell window) |
+| `?query` in hud | web search; bangs `?aw` Arch wiki, `?gh`, `?yt`, `?so`, `?mdn`, `?r` reddit; default DuckDuckGo |
+| Alt+/ | search every line of ~/notes, open at the match |
+| Alt+Shift+y / `, text` in hud | capture selection (or text) into ~/notes/daily/DATE.md with the source window |
+| bar `Ω ai ●` | a Claude Code session finished (>20s) or needs you; hooks: `claude-ping` on UserPromptSubmit/Stop/Notification |
+
+AI hotkeys default to Haiku to save usage (`AI_MODEL=sonnet` to override). Unmatched hud text asks before calling Claude.

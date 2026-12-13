@@ -1,0 +1,24 @@
+#!/bin/bash
+# capture: append selection/clipboard (or $1 / $CAPTURE_TEXT) to ~/notes/daily/DATE.md
+set -u
+text=${CAPTURE_TEXT:-${1:-}}
+if [ -z "$text" ]; then
+	text=$(xclip -o -selection primary 2>/dev/null)
+	[ -n "$text" ] || text=$(xclip -o -selection clipboard 2>/dev/null)
+fi
+if [ -z "${text//[[:space:]]/}" ]; then notify-send capture "nothing to capture" 2>/dev/null; exit 1; fi
+title=${CAPTURE_TITLE:-$(xdotool getactivewindow getwindowname 2>/dev/null)}
+dir=${NOTES_DIR:-$HOME/notes}/daily
+mkdir -p "$dir" || exit 1
+f=$dir/$(date +%F).md
+{
+	first=1
+	while IFS= read -r l || [ -n "$l" ]; do
+		if [ $first = 1 ]; then printf -- '- %s — %s\n' "$(date +%H:%M)" "$l"; first=0
+		else printf '  %s\n' "$l"; fi
+	done <<<"$text"
+	printf '  ↳ %s\n' "${title:-unknown}"
+} >>"$f"
+short=${text//$'\n'/ }; short=${short:0:60}
+notify-send captured "$short" 2>/dev/null
+exit 0

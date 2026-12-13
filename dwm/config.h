@@ -903,6 +903,9 @@ static const char *aishot[]   = { "ai-shot", NULL };
 static const char *aichat[]   = { "ai-chat", NULL };
 static const char *winoverview[] = { "win-overview", NULL };
 static const char *threadnotes[] = { "thread-notes", NULL };
+static const char *projsw[] = { "proj", NULL };
+static const char *notessearch[] = { "notes-search", NULL };
+static const char *capturecmd[] = { "capture", NULL };
 
 #if BAR_STATUSCMD_PATCH
 #if BAR_DWMBLOCKS_PATCH
@@ -1058,6 +1061,9 @@ static const Key keys[] = {
 	{ MODKEY,                       XK_n,      nametag,        {0} },
 	{ MODKEY,                       XK_Tab,    spawn,          {.v = winoverview } },
 	{ MODKEY,                       XK_o,      spawn,          {.v = threadnotes } },
+	{ MODKEY,                       XK_g,      spawn,          {.v = projsw } },
+	{ MODKEY,                       XK_slash,  spawn,          {.v = notessearch } },
+	{ MODKEY|ShiftMask,             XK_y,      spawn,          {.v = capturecmd } },
 	{ MODKEY,                       XK_Escape, view,           {0} },
 	{ MODKEY,                       XK_b,      togglebar,      {0} },
 	{ MODKEY,                       XK_j,      focusstack,     {.i = +1 } },

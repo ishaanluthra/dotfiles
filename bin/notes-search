@@ -1,0 +1,15 @@
+#!/bin/bash
+# notes-search: grep ~/notes via dmenu, open hit in nvim. --list prints candidates.
+set -u
+N=$HOME/notes
+mkdir -p "$N"
+list() {
+	if command -v rg >/dev/null 2>&1; then rg --line-number --no-heading --color=never . "$N" 2>/dev/null
+	else grep -rn --color=never . "$N" 2>/dev/null; fi
+}
+[ "${1:-}" = --list ] && { list; exit 0; }
+sel=$(list | sed "s|^$N/||" | dmenu -i -l 15 -p 'notes') || exit 0
+[ -n "$sel" ] || exit 0
+file=${sel%%:*}; rest=${sel#*:}; line=${rest%%:*}
+case $line in ''|*[!0-9]*) line=1 ;; esac
+exec kitty --class ai-float -e nvim "+$line" "$N/$file"

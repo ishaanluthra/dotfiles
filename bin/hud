@@ -96,6 +96,9 @@ decide() {
 		/*) printf 'files\t%s\n' "$(sed -E 's|^/[[:space:]]*||' <<<"$t")"; return ;;
 		+*) printf 'newproj\t%s\n' "$(sed -E 's/^\+[[:space:]]*//' <<<"$t")"; return ;;
 		!*) printf 'sh\t%s\n' "$(sed -E 's/^![[:space:]]*//' <<<"$t")"; return ;;
+		@*) printf 'projs\t%s\n' "$(sed -E 's/^@[[:space:]]*//' <<<"$t")"; return ;;
+		\?*) printf 'search\t%s\n' "$(sed -E 's/^\?[[:space:]]*//' <<<"$t")"; return ;;
+		,*) printf 'capture\t%s\n' "$(sed -E 's/^,[[:space:]]*//' <<<"$t")"; return ;;
 	esac
 	# exact (case-insens) name match against app names, run cmds, window classes
 	# (apps cache + PATH only; no window/project/full list build)
@@ -106,9 +109,44 @@ decide() {
 	printf 'ask\t%s\n' "$t"
 }
 
+urlenc() {
+	local s=$1 i c out=""
+	local LC_ALL=C
+	for ((i = 0; i < ${#s}; i++)); do
+		c=${s:i:1}
+		case $c in
+			[a-zA-Z0-9.~_-]) out+=$c ;;
+			' ') out+=+ ;;
+			*) out+=$(printf '%%%02X' "'$c") ;;
+		esac
+	done
+	printf '%s' "$out"
+}
+
+search_url() {
+	local q=$1 b rest base
+	b=${q%%[[:space:]]*}
+	rest=${q#"$b"}; rest=${rest#"${rest%%[![:space:]]*}"}
+	case $b in
+		aw) base='https://wiki.archlinux.org/index.php?search=' ;;
+		gh) base='https://github.com/search?q=' ;;
+		yt) base='https://www.youtube.com/results?search_query=' ;;
+		so) base='https://stackoverflow.com/search?q=' ;;
+		mdn) base='https://developer.mozilla.org/en-US/search?q=' ;;
+		r) base='https://www.reddit.com/search/?q=' ;;
+		*) base='https://duckduckgo.com/?q='; rest=$q ;;
+	esac
+	[ -n "$rest" ] || return 1
+	printf '%s%s\n' "$base" "$(urlenc "$rest")"
+}
+
 act() {
 	local kind=${1%%$'\t'*} arg=${1#*$'\t'} r
-	if [ "${HUD_DRY:-}" = 1 ]; then printf '%s: %s\n' "$kind" "$arg"; return; fi
+	if [ "${HUD_DRY:-}" = 1 ]; then
+		if [ "$kind" = search ]; then printf 'search: %s\n' "$(search_url "$arg")"
+		else printf '%s: %s\n' "$kind" "$arg"; fi
+		return
+	fi
 	case $kind in
 		ask-i) exec ai-ask ;;
 		clip) exec ai-clip ;;
@@ -132,7 +170,18 @@ act() {
 		sh) setsid -f kitty --hold sh -c "$arg" >/dev/null 2>&1 ;;
 		proj) exec ai-here "$arg" ;;
 		newproj) exec ai-here "$arg" --new ;;
-		ask) exec ai-ask --q "$arg" ;;
+		ask)
+			r=$(printf 'ask claude: %s\nsearch web: %s\ncancel\n' "$arg" "$arg" | dmenu -i -l 3 -p 'λ') || exit 0
+			case $r in
+				"ask claude: "*) exec ai-ask --q "$arg" ;;
+				"search web: "*) setsid -f xdg-open "https://duckduckgo.com/?q=$(urlenc "$arg")" >/dev/null 2>&1 ;;
+				*) exit 0 ;;
+			esac ;;
+		projs) if [ -n "$arg" ]; then exec proj "$arg"; else exec proj; fi ;;
+		search)
+			if r=$(search_url "$arg"); then setsid -f xdg-open "$r" >/dev/null 2>&1
+			else notify-send hud "empty search"; fi ;;
+		capture) if [ -n "$arg" ]; then exec capture "$arg"; else exec capture; fi ;;
 	esac
 }
 

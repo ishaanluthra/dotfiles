@@ -24,7 +24,7 @@ q=$(printf 'explain what'"'"'s on screen\n' | dmenu -i -l 3 -p "about this:") ||
 [ -n "$q" ] || q="explain what's on screen"
 notify-send -t 4000 "Claude" "thinking…"
 set -- claude -p
-[ -n "${AI_MODEL:=sonnet}" ] && set -- "$@" --model "$AI_MODEL"
+[ -n "${AI_MODEL:=haiku}" ] && set -- "$@" --model "$AI_MODEL"
 # //path = absolute-path rule syntax; variadic flag, so "--" ends it before the prompt
 set -- "$@" --allowedTools "Read(/$img)" --
 timeout 120 "$@" "Read the image file at $img and answer: $q" </dev/null >"$out" 2>"$err"

@@ -10,7 +10,7 @@ ai_gen() {
 
 TASK: $1"
 	set -- claude -p
-	[ -n "${AI_MODEL:=sonnet}" ] && set -- "$@" --model "$AI_MODEL"
+	[ -n "${AI_MODEL:=haiku}" ] && set -- "$@" --model "$AI_MODEL"
 	command -v claude >/dev/null 2>&1 || { notify-send -u critical "Claude" "claude CLI not found in PATH"; return 1; }
 	raw=$(timeout 120 "$@" "$prompt" </dev/null 2>/dev/null)
 	rc=$?

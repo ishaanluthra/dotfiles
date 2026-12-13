@@ -2,9 +2,10 @@
 # hud: rofi-style launcher on dmenu. windows, apps, PATH cmds + prefixes = > / ! and Claude fallback.
 # usage: hud | hud --list | HUD_DRY=1 hud --route "<text>"
 set -u
+command -v notify-send >/dev/null 2>&1 || notify-send() { :; }
 CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/hud
 APPS=$CACHE/apps
-DIRS=(/usr/share/applications "$HOME/.local/share/applications")
+DIRS=("$HOME/.local/share/applications" /usr/share/applications)
 HEAD=$'✦ ask claude…\n◇ act on selection\n▣ explain screenshot\n≡ windows\n⧉ clipboard'
 
 build_apps() {
@@ -26,13 +27,18 @@ build_apps() {
 apps_stale() {
 	[ -f "$APPS" ] || return 0
 	local d
-	for d in "${DIRS[@]}"; do [ -d "$d" ] && [ "$d" -nt "$APPS" ] && return 0; done
+	for d in "${DIRS[@]}"; do
+		[ -d "$d" ] || continue
+		[ "$d" -nt "$APPS" ] && return 0
+		[ -n "$(find "$d" -maxdepth 1 -newer "$APPS" -name '*.desktop' -print -quit 2>/dev/null)" ] && return 0
+	done
 	return 1
 }
 
 list() {
 	printf '%s\n' "$HEAD"
 	if command -v win-overview >/dev/null; then win-overview --list 2>/dev/null | awk -F'\t' 'NF{print "win  " $0}'; fi
+	[ -d "${AI_PROJECTS:-$HOME/doc}" ] && find "${AI_PROJECTS:-$HOME/doc}" -mindepth 1 -maxdepth 1 -type d ! -name ".*" -printf "proj  %f\n" 2>/dev/null | sort
 	apps_stale && build_apps
 	cat "$APPS" 2>/dev/null
 	dmenu_path 2>/dev/null | sed 's/^/run  /'
@@ -45,7 +51,7 @@ calc() {
 	else
 		e=${e//pi/3.14159265358979}
 		chk=$(printf '%s' "$e" | sed -E 's/(sqrt|sin|cos|exp|log|int|atan2)//g')
-		case "$chk" in *[a-df-zA-DF-Z_\"\;\{\}\$\#\\]*|"") return 1 ;; esac
+		case "$chk" in *[a-df-zA-DF-Z_\"\;\{\}\$\#\\\<\>\|]*|"") return 1 ;; esac
 		r=$(awk "BEGIN{printf \"%.12g\", $e}" 2>/dev/null)
 	fi
 	[ -n "$r" ] && printf '%s\n' "$r"
@@ -82,15 +88,20 @@ decide() {
 		"win  "*) printf 'win\t%s\n' "${t##*$'\t'}"; return ;;
 		"app  "*) printf 'app\t%s\n' "${t##* · }"; return ;;
 		"run  "*) printf 'run\t%s\n' "${t#run  }"; return ;;
+		"proj  "*) printf 'proj\t%s\n' "${t#proj  }"; return ;;
 	esac
 	case "$t" in
 		=*) printf 'calc\t%s\n' "$(sed -E 's/^=[[:space:]]*//' <<<"$t")"; return ;;
 		">"*) printf 'cmd\t%s\n' "$(sed -E 's/^>[[:space:]]*//' <<<"$t")"; return ;;
 		/*) printf 'files\t%s\n' "$(sed -E 's|^/[[:space:]]*||' <<<"$t")"; return ;;
+		+*) printf 'newproj\t%s\n' "$(sed -E 's/^\+[[:space:]]*//' <<<"$t")"; return ;;
 		!*) printf 'sh\t%s\n' "$(sed -E 's/^![[:space:]]*//' <<<"$t")"; return ;;
 	esac
 	# exact (case-insens) name match against app names, run cmds, window classes
-	line=$(list | awk -v q="$t" 'BEGIN{q=tolower(q)} /^app  /{n=substr($0,6); sub(/ · [^ ]*$/,"",n); if(tolower(n)==q){print; exit}} /^run  /{if(tolower(substr($0,6))==q){print; exit}}')
+	# (apps cache + PATH only; no window/project/full list build)
+	apps_stale && build_apps
+	line=$(Q=$t awk 'BEGIN{q=tolower(ENVIRON["Q"])} /^app  /{n=substr($0,6); sub(/ · [^ ]*$/,"",n); if(tolower(n)==q){print; exit}}' "$APPS" 2>/dev/null)
+	[ -n "$line" ] || line=$(dmenu_path 2>/dev/null | Q=$t awk 'BEGIN{q=tolower(ENVIRON["Q"])} {if(tolower($0)==q){print "run  " $0; exit}}')
 	if [ -n "$line" ]; then decide "$line"; return; fi
 	printf 'ask\t%s\n' "$t"
 }
@@ -103,18 +114,24 @@ act() {
 		clip) exec ai-clip ;;
 		shot) exec ai-shot ;;
 		overview) exec win-overview ;;
-		clip-hist) command -v clipmenu >/dev/null && exec env CM_LAUNCHER=dmenu clipmenu -i -l 12 -p "⧉" || exec notify-send "clipmenu not installed" ;;
+		clip-hist)
+			if command -v clipmenu >/dev/null; then exec env CM_LAUNCHER=dmenu clipmenu -i -l 12 -p "⧉"
+			else exec notify-send "clipmenu not installed"; fi ;;
 		win) exec xdotool windowactivate "$arg" ;;
 		app) launch_app "$arg" ;;
 		run) setsid -f sh -c "$arg" >/dev/null 2>&1 ;;
 		calc)
 			if r=$(calc "$arg"); then
-				printf '%s' "$r" | xclip -selection clipboard
-				notify-send -t 5000 "= $arg" "$r  (copied)"
+				if command -v xclip >/dev/null 2>&1; then
+					printf '%s' "$r" | xclip -selection clipboard
+					notify-send -t 5000 "= $arg" "$r  (copied)"
+				else notify-send -t 5000 "= $arg" "$r  (xclip missing, not copied)"; fi
 			else notify-send -u critical "hud" "cannot calculate: $arg"; fi ;;
 		cmd) exec ai-cmd --prompt "$arg" ;;
 		files) files "$arg" ;;
 		sh) setsid -f kitty --hold sh -c "$arg" >/dev/null 2>&1 ;;
+		proj) exec ai-here "$arg" ;;
+		newproj) exec ai-here "$arg" --new ;;
 		ask) exec ai-ask --q "$arg" ;;
 	esac
 }

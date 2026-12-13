@@ -12,6 +12,7 @@
     separator_height = 1
     max_icon_size = 32
     word_wrap = yes
+    markup = strip
     format = "<b>%s</b>\n%b"
 
 [urgency_low]

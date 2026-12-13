@@ -1,9 +1,17 @@
 #!/bin/bash
 # ai-shot: region screenshot -> ask claude about it
 set -u
+# UTF-8 locale so ${var:0:N} counts characters, not bytes
+for _l in C.UTF-8 C.utf8 en_US.UTF-8 en_US.utf8; do
+	if locale -a 2>/dev/null | grep -qixF "$_l"; then export LC_ALL=$_l; break; fi
+done
+command -v notify-send >/dev/null 2>&1 || notify-send() { :; }
+command -v xclip >/dev/null 2>&1 || { notify-send -u critical "Claude" "xclip not installed"; exit 1; }
+command -v claude >/dev/null 2>&1 || { notify-send -u critical "Claude" "claude CLI not found in PATH"; exit 1; }
 img=$(mktemp "${TMPDIR:-/tmp}/ai-shot.XXXXXX.png") || exit 1
 out=$(mktemp "${TMPDIR:-/tmp}/ai-shot.XXXXXX") || exit 1
-trap 'rm -f "$img" "$out"' EXIT
+err=$(mktemp "${TMPDIR:-/tmp}/ai-shot.err.XXXXXX") || exit 1
+trap 'rm -f "$img" "$out" "$err"' EXIT
 if command -v flameshot >/dev/null 2>&1; then
 	flameshot gui --raw >"$img" 2>/dev/null
 elif command -v maim >/dev/null 2>&1; then
@@ -15,10 +23,18 @@ fi
 q=$(printf 'explain what'"'"'s on screen\n' | dmenu -i -l 3 -p "about this:") || exit 0
 [ -n "$q" ] || q="explain what's on screen"
 notify-send -t 4000 "Claude" "thinking…"
-set -- claude -p --allowedTools Read
+set -- claude -p
 [ -n "${AI_MODEL:=sonnet}" ] && set -- "$@" --model "$AI_MODEL"
-if ! "$@" "Read the image file at $img and answer: $q" </dev/null >"$out" 2>&1 || [ ! -s "$out" ]; then
-	notify-send -u critical "Claude" "request failed: $(head -c 200 "$out")"
+# //path = absolute-path rule syntax; variadic flag, so "--" ends it before the prompt
+set -- "$@" --allowedTools "Read(/$img)" --
+timeout 120 "$@" "Read the image file at $img and answer: $q" </dev/null >"$out" 2>"$err"
+rc=$?
+if [ "$rc" = 124 ]; then
+	notify-send -u critical "Ω timed out" "claude took over 120s"
+	exit 1
+elif [ "$rc" != 0 ] || [ ! -s "$out" ]; then
+	errtxt=$(<"$err")
+	notify-send -u critical "Claude" "request failed: ${errtxt:0:200}"
 	exit 1
 fi
 xclip -selection clipboard <"$out"

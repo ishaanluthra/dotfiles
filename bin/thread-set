@@ -1,4 +1,4 @@
 #!/bin/bash
-# thread names live in dwm now; rename with Super+n
-echo "use Super+n"
+# thread names live in dwm now; rename with Alt+n
+echo "use Alt+n"
 exit 0

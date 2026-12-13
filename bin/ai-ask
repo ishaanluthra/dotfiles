@@ -1,6 +1,11 @@
 #!/bin/bash
 # ai-ask: dmenu question -> claude -p -> floating viewer + clipboard
 set -u
+# UTF-8 locale so ${var:0:N} counts characters, not bytes
+for _l in C.UTF-8 C.utf8 en_US.UTF-8 en_US.utf8; do
+	if locale -a 2>/dev/null | grep -qixF "$_l"; then export LC_ALL=$_l; break; fi
+done
+command -v notify-send >/dev/null 2>&1 || notify-send() { :; }
 # append_trail <question> <answer-file>: log to ~/notes/trails/<thread>.md
 append_trail() {
 	local name dir
@@ -15,13 +20,23 @@ if [ "${AI_ASK_DRY:-}" = 1 ]; then
 fi
 if [ "${1:-}" = "--q" ]; then q=${2:-}; else q=$(printf '' | dmenu -i -l 10 -p "λ ask:") || exit 0; fi
 [ -n "$q" ] || exit 0
+command -v claude >/dev/null 2>&1 || { notify-send -u critical "Claude" "claude CLI not found in PATH"; exit 1; }
+command -v xclip >/dev/null 2>&1 || { notify-send -u critical "Claude" "xclip not installed"; exit 1; }
 out=$(mktemp "${TMPDIR:-/tmp}/ai-ask.XXXXXX") || exit 1
 trap 'rm -f "$out"' EXIT
 notify-send -t 4000 "Claude" "thinking…"
 set -- claude -p
 [ -n "${AI_MODEL:=sonnet}" ] && set -- "$@" --model "$AI_MODEL"
-if ! "$@" "$q" </dev/null >"$out" 2>&1 || [ ! -s "$out" ]; then
-	notify-send -u critical "Claude" "request failed: $(head -c 200 "$out")"
+err=$(mktemp "${TMPDIR:-/tmp}/ai-ask.err.XXXXXX") || exit 1
+trap 'rm -f "$out" "$err"' EXIT
+timeout 120 "$@" "$q" </dev/null >"$out" 2>"$err"
+rc=$?
+if [ "$rc" = 124 ]; then
+	notify-send -u critical "Ω timed out" "claude took over 120s"
+	exit 1
+elif [ "$rc" != 0 ] || [ ! -s "$out" ]; then
+	errtxt=$(<"$err")
+	notify-send -u critical "Claude" "request failed: ${errtxt:0:200}"
 	exit 1
 fi
 xclip -selection clipboard <"$out"

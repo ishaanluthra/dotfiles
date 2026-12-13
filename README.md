@@ -37,20 +37,20 @@ Super is the mod key.
 
 | Keys | Action |
 | --- | --- |
-| Super+Shift+Return | terminal |
-| Super+p | dmenu |
-| Super+a | ask Claude |
-| Super+Shift+a | act on selection |
-| Super+c | shell command |
-| Super+s | explain screenshot |
-| Super+` | chat |
-| Super+n | name workspace |
-| Super+Tab | window overview |
-| Super+o | workspace notes |
-| Super+Escape | previous workspace |
-| Super+Ctrl+Shift+q | restart dwm |
-| Super+Shift+q | quit |
-| Super+Alt+… | gaps |
+| Alt+Shift+Return | terminal |
+| Alt+p | dmenu |
+| Alt+a | ask Claude |
+| Alt+Shift+a | act on selection |
+| Alt+c | shell command |
+| Alt+s | explain screenshot |
+| Alt+` | chat |
+| Alt+n | name workspace |
+| Alt+Tab | window overview |
+| Alt+o | workspace notes |
+| Alt+Escape | previous workspace |
+| Alt+Ctrl+Shift+q | restart dwm |
+| Alt+Shift+q | quit |
+| Alt+Alt+… | gaps |
 
 The AI scripts call `claude -p` with the model in `AI_MODEL` (default `sonnet`).
 
@@ -67,13 +67,13 @@ Upstream licenses are kept in each source directory.
 
 | Key | Action |
 |---|---|
-| Super+p | hud launcher: windows, apps, commands; `=` calc, `>` AI shell command, `/` files, `!` shell, anything else asks Claude |
-| Super+Shift+p | plain dmenu_run |
-| Super+` | scratchpad terminal |
-| Super+u | scratchpad notes |
-| Super+m | scratchpad music (spotify_player) |
-| Super+Shift+` | Claude chat |
-| Super+[ / ] | previous / next occupied workspace |
+| Alt+p | hud launcher: windows, apps, commands; `=` calc, `>` AI shell command, `/` files, `!` shell, anything else asks Claude |
+| Alt+Shift+p | plain dmenu_run |
+| Alt+` | scratchpad terminal |
+| Alt+u | scratchpad notes |
+| Alt+m | scratchpad music (spotify_player) |
+| Alt+Shift+` | Claude chat |
+| Alt+[ / ] | previous / next occupied workspace |
 | Print / Shift+Print / Ctrl+Print | area to clipboard / full to ~/pics/screens / full to clipboard |
 
 Extra packages: clipmenu unclutter playerctl spotify-player flameshot xcb-util (xcb-res for swallow).

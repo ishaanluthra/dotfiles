@@ -1,6 +1,12 @@
 #!/bin/bash
 # ai-clip: transform selection/clipboard text with claude
 set -u
+# UTF-8 locale so ${var:0:N} counts characters, not bytes
+for _l in C.UTF-8 C.utf8 en_US.UTF-8 en_US.utf8; do
+	if locale -a 2>/dev/null | grep -qixF "$_l"; then export LC_ALL=$_l; break; fi
+done
+command -v notify-send >/dev/null 2>&1 || notify-send() { :; }
+command -v xclip >/dev/null 2>&1 || { notify-send -u critical "Claude" "xclip not installed"; exit 1; }
 txt=$(xclip -o -selection primary 2>/dev/null)
 [ -n "$txt" ] || txt=$(xclip -o -selection clipboard 2>/dev/null)
 if [ -z "$txt" ]; then notify-send "Claude" "no selection or clipboard text"; exit 0; fi
@@ -22,16 +28,27 @@ Output ONLY the resulting text: no preamble, no quotes around it, no commentary,
 
 TEXT:
 $txt"
+command -v dmenu >/dev/null 2>&1 || { notify-send -u critical "Claude" "dmenu not installed"; exit 1; }
+command -v claude >/dev/null 2>&1 || { notify-send -u critical "Claude" "claude CLI not found in PATH"; exit 1; }
 out=$(mktemp "${TMPDIR:-/tmp}/ai-clip.XXXXXX") || exit 1
 trap 'rm -f "$out"' EXIT
 notify-send -t 4000 "Claude" "thinking…"
 set -- claude -p
 [ -n "${AI_MODEL:=sonnet}" ] && set -- "$@" --model "$AI_MODEL"
-if ! "$@" "$prompt" </dev/null >"$out" 2>&1 || [ ! -s "$out" ]; then
-	notify-send -u critical "Claude" "request failed: $(head -c 200 "$out")"
+err=$(mktemp "${TMPDIR:-/tmp}/ai-clip.err.XXXXXX") || exit 1
+trap 'rm -f "$out" "$err"' EXIT
+timeout 120 "$@" "$prompt" </dev/null >"$out" 2>"$err"
+rc=$?
+if [ "$rc" = 124 ]; then
+	notify-send -u critical "Ω timed out" "claude took over 120s"
+	exit 1
+elif [ "$rc" != 0 ] || [ ! -s "$out" ]; then
+	errtxt=$(<"$err")
+	notify-send -u critical "Claude" "request failed: ${errtxt:0:200}"
 	exit 1
 fi
 xclip -selection clipboard <"$out"
-notify-send "Claude: $choice (copied)" "$(head -c 200 "$out")"
-[ "$view" = 1 ] && kitty --class ai-float -e sh -c 'less -R "$1"' _ "$out"
+preview=$(<"$out")
+notify-send "Claude: $choice (copied)" "${preview:0:200}"
+if [ "$view" = 1 ]; then kitty --class ai-float -e sh -c 'less -R "$1"' _ "$out"; fi
 exit 0

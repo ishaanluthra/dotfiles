@@ -2,26 +2,23 @@
 # win-overview: dmenu list of windows (tag · class · title), activate choice
 set -u
 build_list() {
-	local id d c t tn ids
+	local id c t ids
 	ids=$(xprop -root _NET_CLIENT_LIST 2>/dev/null | sed -n 's/.*# *//p' | tr -d ',')
 	for id in $ids; do
-		d=$(xprop -id "$id" _NET_WM_DESKTOP 2>/dev/null | sed -n 's/.*= *\([0-9][0-9]*\)$/\1/p')
 		c=$(xprop -id "$id" WM_CLASS 2>/dev/null | sed -n 's/.*= *"[^"]*", *"\([^"]*\)".*/\1/p')
 		t=$(xprop -id "$id" _NET_WM_NAME 2>/dev/null | sed -n 's/^[^=]*= *"\(.*\)"$/\1/p')
 		[ -n "$t" ] || t=$(xprop -id "$id" WM_NAME 2>/dev/null | sed -n 's/^[^=]*= *"\(.*\)"$/\1/p')
-		if [ -n "$d" ]; then
-			tn=$(thread-name "$d")
-		else
-			tn='?'
-		fi
 		printf '%s  ·  %s\t%s\n' "${c:-?}" "${t:-?}" "$id"
 	done
 }
 if [ "${1:-}" = --list ]; then build_list; exit 0; fi
 list=$(build_list)
 [ -n "$list" ] || exit 0
-sel=$(printf '%s\n' "$list" | cut -f1 | dmenu -i -l 15 -p 'windows') || exit 0
+labels=$(printf '%s\n' "$list" | cut -f1)
+sel=$(printf '%s\n' "$labels" | dmenu -i -l 15 -p 'windows') || exit 0
 [ -n "$sel" ] || exit 0
-# match first line with that exact text, take its id
-id=$(printf '%s\n' "$list" | awk -F'\t' -v s="$sel" '$1==s{print $2; exit}')
-[ -n "$id" ] && exec xdotool windowactivate "$id"
+# map chosen text to its line number (exact whole-line match), take that line's id
+n=$(printf '%s\n' "$labels" | grep -Fxn -- "$sel" | head -n 1 | cut -d: -f1)
+[ -n "$n" ] || exit 0
+id=$(printf '%s\n' "$list" | sed -n "${n}p" | cut -f2)
+if [ -n "$id" ]; then exec xdotool windowactivate "$id"; fi

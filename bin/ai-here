@@ -1,0 +1,29 @@
+#!/bin/bash
+# ai-here: open Claude Code in a project folder (new or existing), in its own terminal.
+# usage: ai-here <dir> [--new]   --new creates the folder and runs git init
+set -u
+command -v notify-send >/dev/null 2>&1 || notify-send() { :; }
+root="${AI_PROJECTS:-$HOME/doc}"
+name=${1:-}; [ -n "$name" ] || { notify-send "ai-here" "no project name"; exit 1; }
+case $name in /*)
+	dir=$name
+	while [ "${#dir}" -gt 1 ] && [ "${dir%/}" != "$dir" ]; do dir=${dir%/}; done ;; *)
+	slug=$(printf '%s' "$name" | tr 'A-Z ' 'a-z-' | tr -cd 'a-z0-9._-')
+	case $slug in .*) notify-send "ai-here" "bad name (leading dot): $name"; exit 1 ;; esac
+	[ -n "$slug" ] || { notify-send "ai-here" "bad name: $name"; exit 1; }
+	dir="$root/$slug" ;;
+esac
+if [ "${2:-}" = --new ]; then
+	if [ -e "$dir" ]; then
+		notify-send "ai-here" "already exists: $dir"
+	else
+		mkdir -p "$dir" && git -C "$dir" init -q
+		notify-send "✦ new project" "$dir"
+	fi
+fi
+[ -d "$dir" ] || { notify-send "ai-here" "no such folder: $dir"; exit 1; }
+# resume the folder's last Claude conversation only if one exists, else start fresh; drop to a shell after
+proj="$HOME/.claude/projects/${dir//[^a-zA-Z0-9]/-}"
+cl=claude
+if [ -d "$proj" ] && compgen -G "$proj/*.jsonl" >/dev/null; then cl='claude --continue'; fi
+exec setsid -f kitty --directory "$dir" --title "✦ ${dir##*/}" zsh -ic "$cl; exec zsh"

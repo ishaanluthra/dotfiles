@@ -1,16 +1,21 @@
 #!/bin/bash
 # ai-cmd: natural language -> one bash command -> confirm -> run
 set -u
+command -v notify-send >/dev/null 2>&1 || notify-send() { :; }
 
 # prints sanitized command for request $1
 ai_gen() {
-	local prompt raw
+	local prompt raw rc
 	prompt="Output exactly ONE bash command for Arch Linux that does the following. No explanation, no prose, no backticks, no markdown. Use a single line (pipes/&& allowed).
 
 TASK: $1"
 	set -- claude -p
 	[ -n "${AI_MODEL:=sonnet}" ] && set -- "$@" --model "$AI_MODEL"
-	raw=$("$@" "$prompt" </dev/null) || return 1
+	command -v claude >/dev/null 2>&1 || { notify-send -u critical "Claude" "claude CLI not found in PATH"; return 1; }
+	raw=$(timeout 120 "$@" "$prompt" </dev/null 2>/dev/null)
+	rc=$?
+	if [ "$rc" = 124 ]; then notify-send -u critical "Ω timed out" "claude took over 120s"; return 1; fi
+	[ "$rc" = 0 ] || return 1
 	# strip ``` fence lines and blank lines, trim, keep first line
 	printf '%s\n' "$raw" | sed -e '/^[[:space:]]*```/d' -e '/^[[:space:]]*$/d' \
 		-e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | head -n 1
@@ -23,9 +28,17 @@ if [ "${1:-}" = "--prompt" ]; then req=${2:-}; else req=$(printf '' | dmenu -i -
 notify-send -t 4000 "Claude" "thinking…"
 cmd=$(ai_gen "$req")
 if [ -z "$cmd" ]; then notify-send -u critical "Claude" "no command returned"; exit 1; fi
-act=$(printf '%s\n' run copy cancel | dmenu -i -l 3 -p "$cmd") || exit 0
+# reject prose: starts with a chatty word, or is a plain-words sentence ending in '.'
+if [[ $cmd =~ ^(I|Sorry|As|The|This|Here)([[:space:]]|\'|,|:|$) ]] || [[ $cmd =~ ^[A-Za-z][A-Za-z\'\ ,-]*\ [A-Za-z\'\ ,-]*\.$ ]]; then
+	notify-send -u critical "Claude" "no command produced"
+	exit 1
+fi
+notify-send -t 15000 "Claude: command" "$cmd"
+act=$(printf '%s\n' run copy cancel | dmenu -i -l 3 -p "confirm:") || exit 0
 case "$act" in
 	run) exec kitty --hold sh -c "$cmd" ;;
-	copy) printf '%s' "$cmd" | xclip -selection clipboard; notify-send "Claude" "command copied" ;;
+	copy)
+		command -v xclip >/dev/null 2>&1 || { notify-send -u critical "Claude" "xclip not installed"; exit 1; }
+		printf '%s' "$cmd" | xclip -selection clipboard; notify-send "Claude" "command copied" ;;
 esac
 exit 0

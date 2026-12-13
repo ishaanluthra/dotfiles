@@ -23,6 +23,6 @@
     X("", "sb-mem", 5, 3)   \
     X("", "sb-vol", 30, 4)  \
     X("", "sb-net", 10, 5)  \
-    X("", "sb-clock", 30, 6)
+    X("", "sb-clock", 10, 6)
 
 #endif  // CONFIG_H

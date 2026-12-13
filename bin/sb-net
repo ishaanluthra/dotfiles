@@ -1,12 +1,13 @@
 #!/bin/bash
 # sb-net: wifi ssid or off. NET_IF overrides iface (default wlo1). click -> nmtui
-[ "$BLOCK_BUTTON" = 1 ] && setsid -f kitty --class ai-float -e nmtui >/dev/null 2>&1
+if [ "${BLOCK_BUTTON:-}" = 1 ]; then setsid -f kitty --class ai-float -e nmtui >/dev/null 2>&1; fi
 if="${NET_IF:-wlo1}"
+state=""
+read -r state < "/sys/class/net/$if/operstate" 2>/dev/null
 ssid=""
-if [ "$(cat "/sys/class/net/$if/operstate" 2>/dev/null)" = up ]; then
+if [ "$state" = up ]; then
 	ssid=$(iw dev "$if" link 2>/dev/null | sed -n 's/^[[:space:]]*SSID: //p')
-	[ -z "$ssid" ] && ssid=$(nmcli -t -f active,ssid dev wifi 2>/dev/null | sed -n 's/^yes://p' | head -n1)
-	[ -z "$ssid" ] && ssid=up
+	[ -n "$ssid" ] || ssid=up
 fi
 if [ -n "$ssid" ]; then
 	printf '^c#8a8d8d^󰖩 ^c#d4d6d6^%s^d^\n' "$ssid"

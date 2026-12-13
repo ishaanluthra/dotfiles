@@ -1,6 +1,6 @@
 #!/bin/bash
 # sb-cpu: cpu usage % from /proc/stat delta (state in $XDG_RUNTIME_DIR)
-dir="${XDG_RUNTIME_DIR:-$HOME/.cache/sb}"; mkdir -p -m 700 "$dir"
+dir="${XDG_RUNTIME_DIR:-$HOME/.cache/sb}"; [ -d "$dir" ] || mkdir -p -m 700 "$dir"
 f="$dir/sb-cpu.last"
 read -r _ u n s i w q sq st _ < /proc/stat
 tot=$((u+n+s+i+w+q+sq+st)); idle=$((i+w))

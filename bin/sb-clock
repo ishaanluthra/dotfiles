@@ -1,5 +1,9 @@
 #!/bin/bash
-# sb-clock: greek weekday + day + time. click -> calendar notification
-case "${BLOCK_BUTTON:-}" in 1) notify-send "$(cal)" ;; esac
+# sb-clock: greek weekday + day + time (bash builtin printf, no forks). click -> calendar notification
+case "${BLOCK_BUTTON:-}" in
+	1) if command -v notify-send >/dev/null 2>&1; then notify-send -h string:x-dunst-stack-tag:cal "$(cal)"; fi ;;
+esac
 days=(Κυρ Δευ Τρι Τετ Πεμ Παρ Σαβ)
-printf '^c#8a8d8d^%s ^c#d4d6d6^%s^d^  \n' "${days[$(date +%w)]}" "$(date '+%d · %H:%M')"
+printf -v wd '%(%w)T' -1
+printf -v dt '%(%d · %H:%M)T' -1
+printf '^c#8a8d8d^%s ^c#d4d6d6^%s^d^  \n' "${days[$wd]}" "$dt"

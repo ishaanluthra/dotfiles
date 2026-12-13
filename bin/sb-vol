@@ -1,13 +1,16 @@
 #!/bin/bash
 # sb-vol: pactl default sink. 1 mute, 4/5 +-5%. signal 4 -> pkill -RTMIN+4 dwmblocks
+export LC_ALL=C
 sig=4  # refresh: pkill -RTMIN+4 dwmblocks (or kill -38)
 s=@DEFAULT_SINK@
-case "$BLOCK_BUTTON" in
+case "${BLOCK_BUTTON:-}" in
 	1) pactl set-sink-mute $s toggle 2>/dev/null ;;
 	4) pactl set-sink-volume $s +5% 2>/dev/null ;;
 	5) pactl set-sink-volume $s -5% 2>/dev/null ;;
 esac
-vol=$(pactl get-sink-volume $s 2>/dev/null | grep -o '[0-9]*%' | head -n1)
+vol=""
+out=$(pactl get-sink-volume $s 2>/dev/null)
+[[ $out =~ ([0-9]+%) ]] && vol=${BASH_REMATCH[1]}
 mute=$(pactl get-sink-mute $s 2>/dev/null)
 if [ -z "$vol" ]; then
 	printf '^c#8a8d8d^󰕿 ^c#d4d6d6^off^d^\n'

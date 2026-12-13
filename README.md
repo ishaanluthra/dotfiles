@@ -89,3 +89,7 @@ Extra packages: clipmenu unclutter playerctl spotify-player flameshot xcb-util (
 | bar `Ω ai ●` | a Claude Code session finished (>20s) or needs you; hooks: `claude-ping` on UserPromptSubmit/Stop/Notification |
 
 AI hotkeys default to Haiku to save usage (`AI_MODEL=sonnet` to override). Unmatched hud text asks before calling Claude.
+
+| Alt+Shift+/ (Alt+?) | searchable cheatsheet of every shortcut, read live from dwm config.h |
+
+Neovim: lean IDE in config/nvim (lazy.nvim, native LSP, blink.cmp, treesitter, fzf-lua, oil, gitsigns, conform, which-key). `space ?` lists all nvim keys.

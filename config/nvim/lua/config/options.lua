@@ -1,0 +1,31 @@
+local o = vim.opt
+o.number = true
+o.relativenumber = true -- kept from old config
+o.signcolumn = "yes"
+o.cursorline = true
+o.scrolloff = 6
+o.mouse = "a"
+o.clipboard = "unnamedplus"
+o.ignorecase = true
+o.smartcase = true
+o.undofile = true
+o.swapfile = false
+o.splitright = true
+o.splitbelow = true
+o.expandtab = true
+o.shiftwidth = 2
+o.tabstop = 2
+o.smartindent = true
+o.termguicolors = true
+o.updatetime = 250
+o.timeoutlen = 400
+o.completeopt = { "menu", "menuone", "noselect" }
+o.showmode = false
+o.laststatus = 3
+o.winborder = "single"
+o.pumheight = 12
+o.list = true
+o.listchars = { tab = "» ", trail = "·" }
+o.fillchars = { eob = " " }
+o.inccommand = "split"
+vim.g.netrw_banner = 0 -- kept

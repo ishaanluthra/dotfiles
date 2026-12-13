@@ -6,7 +6,7 @@ command -v notify-send >/dev/null 2>&1 || notify-send() { :; }
 CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/hud
 APPS=$CACHE/apps
 DIRS=("$HOME/.local/share/applications" /usr/share/applications)
-HEAD=$'✦ ask claude…\n◇ act on selection\n▣ explain screenshot\n≡ windows\n⧉ clipboard'
+HEAD=$'✦ ask claude…\n◇ act on selection\n▣ explain screenshot\n≡ windows\n⧉ clipboard\n⌨ shortcuts'
 
 build_apps() {
 	mkdir -p "$CACHE"
@@ -85,6 +85,7 @@ decide() {
 		"▣ explain screenshot") printf 'shot\t\n'; return ;;
 		"≡ windows") printf 'overview\t\n'; return ;;
 		"⧉ clipboard") printf 'clip-hist\t\n'; return ;;
+		"⌨ shortcuts") printf 'keys\t\n'; return ;;
 		"win  "*) printf 'win\t%s\n' "${t##*$'\t'}"; return ;;
 		"app  "*) printf 'app\t%s\n' "${t##* · }"; return ;;
 		"run  "*) printf 'run\t%s\n' "${t#run  }"; return ;;
@@ -152,6 +153,7 @@ act() {
 		clip) exec ai-clip ;;
 		shot) exec ai-shot ;;
 		overview) exec win-overview ;;
+		keys) exec keys ;;
 		clip-hist)
 			if command -v clipmenu >/dev/null; then exec env CM_LAUNCHER=dmenu clipmenu -i -l 12 -p "⧉"
 			else exec notify-send "clipmenu not installed"; fi ;;

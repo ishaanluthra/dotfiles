@@ -1,0 +1,215 @@
+#!/bin/bash
+# keys: searchable shortcut cheatsheet; dwm keys parsed LIVE from dwm config.h.
+# usage: keys | keys --list | keys --check
+set -u
+CFG=${KEYS_CFG:-$HOME/.src/dwm/config.h}
+PAT=${KEYS_PATCHES:-$HOME/.src/dwm/patches.h}
+
+static_lines() {
+	cat <<'STATIC'
+= calc|calculate expression|hud
+> text|AI shell command|hud
+/ name|find files|hud
+! cmd|run in shell|hud
+? text|web search + bangs aw gh yt so mdn r|hud
+@ name|project|hud
++ name|new project|hud
+, text|capture to notes|hud
+free text|confirm: ask Claude / search|hud
+click Ω|ai menu|bar
+click vol|mute (scroll = volume)|bar
+click wifi|nmtui|bar
+click clock|calendar|bar
+space (leader)|nvim leader key|nvim
+<leader><space>|files|nvim
+<leader>/|grep|nvim
+<leader>?|all nvim keys|nvim
+gd / gr / K|definition / references / hover|nvim
+<leader>ac|Claude|nvim
+STATIC
+}
+
+gen() {
+	awk -v patf="$PAT" '
+function trim(s){ gsub(/^[ \t]+|[ \t]+$/,"",s); return s }
+function cond_line(l,   t, neg, v) {
+	if (l ~ /^[ \t]*#[ \t]*if(def|ndef)?[ \t]/) {
+		t = l; sub(/^[ \t]*#[ \t]*/, "", t); neg = 0; v = 1
+		if (t ~ /^ifndef/) neg = 1
+		sub(/^if(n?def)?[ \t]+/, "", t); sub(/[ \t]*(\/\*|\/\/).*/, "", t); t = trim(t)
+		if (t ~ /^!/) { neg = !neg; sub(/^![ \t]*/, "", t) }
+		if (t ~ /^[A-Za-z0-9_]+$/ && (t in pv)) v = (pv[t] != 0)
+		if (neg) v = !v
+		d++; par[d] = (d == 1) ? 1 : act[d-1]; st[d] = v; act[d] = par[d] && v
+		return 1
+	}
+	if (l ~ /^[ \t]*#[ \t]*else/) { if (d > 0) { st[d] = !st[d]; act[d] = par[d] && st[d] }; return 1 }
+	if (l ~ /^[ \t]*#[ \t]*elif/) { if (d > 0) { act[d] = par[d] && !st[d]; st[d] = 1 }; return 1 }
+	if (l ~ /^[ \t]*#[ \t]*endif/) { if (d > 0) d--; return 1 }
+	return 0
+}
+function active() { return d == 0 ? 1 : act[d] }
+function modstr(m,   r, a, i, k, s, alt, sup, ctl, sh) {
+	k = split(m, a, /\|/)
+	for (i = 1; i <= k; i++) {
+		s = trim(a[i])
+		if (s == "MODKEY" || s == "Mod1Mask") alt = 1
+		else if (s == "Mod4Mask") sup = 1
+		else if (s == "ControlMask") ctl = 1
+		else if (s == "ShiftMask") sh = 1
+	}
+	return (alt ? "Alt+" : "") (sup ? "Super+" : "") (ctl ? "Ctrl+" : "") (sh ? "Shift+" : "")
+}
+function keyname(k,   s) {
+	s = trim(k)
+	if (s in km) return km[s]
+	sub(/^XK_/, "", s)
+	if (s in km) return km[s]
+	sub(/^XF86XK_/, "", s)
+	return s
+}
+function argv_(arg,   v) { v = arg; sub(/^[^=]*=[ \t]*/, "", v); sub(/[ \t]*}.*$/, "", v); return trim(v) }
+function shcmd(a,   c) {
+	c = a; sub(/^[^"]*"/, "", c); sub(/"[^"]*$/, "", c)
+	sec_ = "apps"
+	if (c ~ /^flameshot gui/) { sec_ = "screenshot"; return "screenshot: select area" }
+	if (c ~ /flameshot full -p/) { sec_ = "screenshot"; return "screenshot: full to ~/pics/screens" }
+	if (c ~ /flameshot full -c/) { sec_ = "screenshot"; return "screenshot: full to clipboard" }
+	if (c ~ /flameshot/) { sec_ = "screenshot"; return "screenshot (flameshot)" }
+	sec_ = "media"
+	if (c ~ /^playerctl play-pause/) return "media play/pause"
+	if (c ~ /^playerctl next/) return "media next"
+	if (c ~ /^playerctl previous/) return "media previous"
+	if (c ~ /^playerctl pause/) return "media pause"
+	if (c ~ /^playerctl/) return "media (playerctl)"
+	if (c ~ /^pactl set-sink-volume.* \+[0-9]+%/) return "volume up 5%"
+	if (c ~ /^pactl set-sink-volume.* -[0-9]+%/) return "volume down 5%"
+	if (c ~ /^pactl set-sink-mute/) return "mute toggle"
+	if (c ~ /^pactl/) return "volume (pactl)"
+	sec_ = "apps"; raw_ = 1
+	return "run: " substr(c, 1, 40)
+}
+function describe(fn, arg,   v, s, dir, nm) {
+	raw_ = 0; sec_ = "window"
+	if (fn == "spawn") {
+		sec_ = "apps"
+		if (arg ~ /SHCMD/) return shcmd(arg)
+		v = argv_(arg)
+		if (v ~ /^ai/) sec_ = "ai"
+		if (v in sp) return sp[v]
+		raw_ = 1; return "spawn " v
+	}
+	if (fn == "togglescratch") { sec_ = "scratch"; v = argv_(arg) + 0; return "scratchpad: " ((v in scr) ? scr[v] : v) }
+	if (fn == "setlayout") {
+		sec_ = "layout"
+		if (arg ~ /layouts\[/) { v = arg; sub(/^.*layouts\[/, "", v); sub(/\].*$/, "", v); v += 0; return "layout: " ((v in lay) ? lay[v] : "#" v) }
+		return "cycle layout"
+	}
+	if (fn ~ /^incr.*gaps$/) {
+		sec_ = "gaps"; dir = (arg ~ /-/) ? "-" : "+"
+		s = fn; sub(/^incr/, "", s); sub(/gaps$/, "", s)
+		nm = (s == "") ? "all" : (s == "i") ? "inner" : (s == "o") ? "outer" : (s == "ih") ? "inner horiz" : (s == "iv") ? "inner vert" : (s == "oh") ? "outer horiz" : (s == "ov") ? "outer vert" : s
+		return "gaps " dir " (" nm ")"
+	}
+	if (fn == "togglegaps") { sec_ = "gaps"; return "gaps toggle" }
+	if (fn == "defaultgaps") { sec_ = "gaps"; return "gaps reset" }
+	if (fn == "shiftviewclients") { sec_ = "workspace"; return (arg ~ /-/) ? "prev workspace (occupied)" : "next workspace (occupied)" }
+	if (fn == "nametag") { sec_ = "workspace"; return "name workspace" }
+	if (fn == "view") { sec_ = "workspace"; return (arg ~ /~0/) ? "view all workspaces" : "toggle previous workspace" }
+	if (fn == "tag") { sec_ = "workspace"; return (arg ~ /~0/) ? "window on all workspaces" : "move window to workspace" }
+	if (fn == "focusstack") return (arg ~ /-/) ? "focus prev window" : "focus next window"
+	if (fn == "movestack") return (arg ~ /-/) ? "move window up stack" : "move window down stack"
+	if (fn == "setmfact") return (arg ~ /-/) ? "shrink master" : "grow master"
+	if (fn == "setcfact") return (arg ~ /0\.00/) ? "reset window size weight" : ((arg ~ /-/) ? "window weight -" : "window weight +")
+	if (fn == "incnmaster") return (arg ~ /-/) ? "fewer master windows" : "more master windows"
+	if (fn == "quit") { sec_ = "session"; return (arg ~ /1/) ? "restart dwm" : "quit dwm" }
+	if (fn == "focusmon") return (arg ~ /-/) ? "focus prev monitor" : "focus next monitor"
+	if (fn == "tagmon") return (arg ~ /-/) ? "window to prev monitor" : "window to next monitor"
+	if (fn == "killclient") return "close window"
+	if (fn == "togglefloating") return "toggle floating"
+	if (fn == "togglebar") return "toggle bar"
+	if (fn == "zoom") return "promote to master"
+	raw_ = 1
+	return fn
+}
+function emit(k, desc, s) { printf "%-22s  %s   [%s]\n", k, desc, s }
+BEGIN {
+	while ((getline l < patf) > 0)
+		if (l ~ /^#define[ \t]+[A-Za-z0-9_]+[ \t]+[01]([ \t]|$)/) { split(l, p, /[ \t]+/); pv[p[2]] = p[3] }
+	close(patf)
+	km["grave"]="`"; km["bracketleft"]="["; km["bracketright"]="]"; km["slash"]="/"
+	km["Return"]="Enter"; km["comma"]=","; km["period"]="."; km["minus"]="-"; km["equal"]="="
+	km["backslash"]="\\"; km["semicolon"]=";"; km["less"]="<"; km["Escape"]="Esc"
+	km["space"]="Space"; km["BackSpace"]="Backspace"; km["Delete"]="Del"
+	km["XF86XK_AudioLowerVolume"]="Vol-"; km["XF86XK_AudioRaiseVolume"]="Vol+"
+	km["XF86XK_AudioMute"]="Mute"; km["XF86XK_AudioPlay"]="Play/Pause"
+	km["XF86XK_AudioNext"]="Next track"; km["XF86XK_AudioPrev"]="Prev track"
+	km["XF86XK_AudioPause"]="Pause"; km["XF86XK_AudioStop"]="Stop"
+	sp["termcmd"]="terminal"; sp["hudcmd"]="launcher (hud)"; sp["dmenucmd"]="dmenu run"
+	sp["aiask"]="ask Claude"; sp["aiclip"]="act on selection (Claude)"; sp["aicmd"]="AI shell command"
+	sp["aishot"]="explain screenshot (Claude)"; sp["aichat"]="Claude chat"
+	sp["projsw"]="project switcher"; sp["notessearch"]="notes search"; sp["capturecmd"]="capture to notes"
+	sp["keyscmd"]="shortcut cheatsheet"; sp["winoverview"]="window list"; sp["threadnotes"]="topic notes"
+}
+# pass 1: scratchpad names + layout names (conditionals honoured)
+FNR == NR {
+	if (cond_line($0)) next
+	if (!active()) next
+	if ($0 ~ /static Sp scratchpads\[\]/) { insp = 1; next }
+	if (insp) { if ($0 ~ /^};/) insp = 0; else if (match($0, /\{ *"[^"]+"/)) { s = substr($0, RSTART, RLENGTH); gsub(/[{ "]/, "", s); sub(/^sp/, "", s); scr[ns++] = s } ; next }
+	if ($0 ~ /static const Layout layouts\[\]/) { inl = 1; nl = 0; next }
+	if (inl) {
+		if ($0 ~ /^};/) { inl = 0; next }
+		if (match($0, /^[ \t]*\{ *"([^"\\]|\\.)*", *[A-Za-z_]+/)) {
+			s = substr($0, RSTART, RLENGTH); sub(/^.*", */, "", s); f = trim(s)
+			if (f == "NULL") f = "floating"
+			else if (f == "flextile" && match($0, /\/\/ *[A-Za-z]+/)) f = trim(substr($0, RSTART + 2, RLENGTH - 2))
+			lay[nl++] = f
+		}
+	}
+	next
+}
+# pass 2: keys[]
+{
+	if (cond_line($0)) next
+	if ($0 ~ /^static const Key keys\[\]/) { ink = 1; d = 0; next }
+	if (!ink) next
+	if ($0 ~ /^};/) { ink = 0; exit }
+	if (!active()) next
+	line = $0
+	if (line ~ /^[ \t]*\/\*/ || line ~ /^[ \t]*$/) next
+	sub(/[ \t]*\/\*.*\*\/[ \t]*$/, "", line)
+	if (line ~ /^[ \t]*TAGKEYS\(/) {
+		if (!tagdone) { emit("Alt+1..9", "view workspace / +Shift move window / +Ctrl toggle view", "workspace"); tagdone = 1 }
+		next
+	}
+	if (match(line, /^[ \t]*\{[ \t]*([^,]*),[ \t]*([^,]*),[ \t]*([^,]*),(.*)$/, m)) {
+		mods = modstr(m[1]); kn = keyname(m[2]); fn = trim(m[3]); arg = trim(m[4])
+		desc = describe(fn, arg)
+		if (raw_) print "RAW " fn " | " mods kn > "/dev/stderr"
+		emit(mods kn, desc, sec_)
+	} else print "UNPARSED " line > "/dev/stderr"
+}
+' "$CFG" "$CFG"
+}
+
+list() {
+	gen
+	static_lines | awk -F'|' '{ printf "%-22s  %s   [%s]\n", $1, $2, $3 }'
+}
+
+case "${1:-}" in
+	--list) list; exit ;;
+	--check)
+		n=$(awk '/^static const Key keys\[\]/{k=1;next} k&&/^};/{exit} k&&/^[ \t]*(\{|TAGKEYS\()/{c++} END{print c}' "$CFG")
+		e=$(gen 2>/dev/null | wc -l)
+		echo "keys[] entry lines: $n  generated: $e (TAGKEYS lines collapse to 1)"
+		gen 2>&1 >/dev/null | sort -u
+		exit ;;
+esac
+
+sel=$(list | dmenu -i -l 25 -p 'shortcuts') || exit 0
+[ -n "$sel" ] || exit 0
+if command -v xclip >/dev/null 2>&1; then
+	printf '%s' "${sel:0:22}" | sed 's/[[:space:]]*$//' | xclip -selection clipboard
+fi

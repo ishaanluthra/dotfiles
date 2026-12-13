@@ -906,6 +906,7 @@ static const char *threadnotes[] = { "thread-notes", NULL };
 static const char *projsw[] = { "proj", NULL };
 static const char *notessearch[] = { "notes-search", NULL };
 static const char *capturecmd[] = { "capture", NULL };
+static const char *keyscmd[] = { "keys", NULL };
 
 #if BAR_STATUSCMD_PATCH
 #if BAR_DWMBLOCKS_PATCH
@@ -1064,6 +1065,7 @@ static const Key keys[] = {
 	{ MODKEY,                       XK_g,      spawn,          {.v = projsw } },
 	{ MODKEY,                       XK_slash,  spawn,          {.v = notessearch } },
 	{ MODKEY|ShiftMask,             XK_y,      spawn,          {.v = capturecmd } },
+	{ MODKEY|ShiftMask,             XK_slash,  spawn,          {.v = keyscmd } },
 	{ MODKEY,                       XK_Escape, view,           {0} },
 	{ MODKEY,                       XK_b,      togglebar,      {0} },
 	{ MODKEY,                       XK_j,      focusstack,     {.i = +1 } },

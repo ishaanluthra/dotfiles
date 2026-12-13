@@ -33,10 +33,12 @@ if [[ $cmd =~ ^(I|Sorry|As|The|This|Here)([[:space:]]|\'|,|:|$) ]] || [[ $cmd =~
 	notify-send -u critical "Claude" "no command produced"
 	exit 1
 fi
-notify-send -t 15000 "Claude: command" "$cmd"
-act=$(printf '%s\n' run copy cancel | dmenu -i -l 3 -p "confirm:") || exit 0
+# the full command is part of the "run" choice itself, so it is always on screen before it can run
+[[ $cmd == *$'\n'* ]] && { notify-send -u critical "Claude" "multi-line command refused"; exit 1; }
+runline="run ▸ $cmd"
+act=$(printf '%s\n' "$runline" copy cancel | dmenu -i -l 3 -p "confirm:") || exit 0
 case "$act" in
-	run) exec kitty --hold sh -c "$cmd" ;;
+	"$runline") exec kitty --hold sh -c "$cmd" ;;
 	copy)
 		command -v xclip >/dev/null 2>&1 || { notify-send -u critical "Claude" "xclip not installed"; exit 1; }
 		printf '%s' "$cmd" | xclip -selection clipboard; notify-send "Claude" "command copied" ;;

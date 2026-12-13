@@ -1,0 +1,31 @@
+#!/bin/bash
+# ai-cmd: natural language -> one bash command -> confirm -> run
+set -u
+
+# prints sanitized command for request $1
+ai_gen() {
+	local prompt raw
+	prompt="Output exactly ONE bash command for Arch Linux that does the following. No explanation, no prose, no backticks, no markdown. Use a single line (pipes/&& allowed).
+
+TASK: $1"
+	set -- claude -p
+	[ -n "${AI_MODEL:=sonnet}" ] && set -- "$@" --model "$AI_MODEL"
+	raw=$("$@" "$prompt" </dev/null) || return 1
+	# strip ``` fence lines and blank lines, trim, keep first line
+	printf '%s\n' "$raw" | sed -e '/^[[:space:]]*```/d' -e '/^[[:space:]]*$/d' \
+		-e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | head -n 1
+}
+
+[ "${1:-}" = "--gen" ] && { ai_gen "${2:-}"; exit; }
+
+req=$(printf '' | dmenu -i -l 10 -p "cmd:") || exit 0
+[ -n "$req" ] || exit 0
+notify-send -t 4000 "Claude" "thinking…"
+cmd=$(ai_gen "$req")
+if [ -z "$cmd" ]; then notify-send -u critical "Claude" "no command returned"; exit 1; fi
+act=$(printf '%s\n' run copy cancel | dmenu -i -l 3 -p "$cmd") || exit 0
+case "$act" in
+	run) exec kitty --hold sh -c "$cmd" ;;
+	copy) printf '%s' "$cmd" | xclip -selection clipboard; notify-send "Claude" "command copied" ;;
+esac
+exit 0

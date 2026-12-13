@@ -1,0 +1,4 @@
+#!/bin/sh
+# sb-ai: accent AI block. click -> ai-menu
+case "$BLOCK_BUTTON" in 1|3) setsid -f ai-menu >/dev/null 2>&1 ;; esac
+printf '^c#9fe3ff^Ω ai^d^\n'

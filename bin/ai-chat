@@ -1,0 +1,3 @@
+#!/bin/bash
+# ai-chat: interactive scratch Claude session in floating window
+exec kitty --class ai-float -e claude

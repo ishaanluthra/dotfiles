@@ -1,0 +1,19 @@
+#!/bin/bash
+# sb-cpu: cpu % + 8-sample sparkline (status2d ^r^ rects). history in $XDG_RUNTIME_DIR/sb-cpu
+st="${XDG_RUNTIME_DIR:-/tmp}/sb-cpu"
+read -r _ u n s i w q sq _ </proc/stat
+tot=$((u+n+s+i+w+q+sq)); idle=$((i+w))
+pt=$tot; pi=$idle; hist=""
+[ -r "$st" ] && read -r pt pi hist <"$st"
+dt=$((tot-pt)); di=$((idle-pi)); p=0
+[ "$dt" -gt 0 ] && p=$(( (100*(dt-di)) / dt ))
+[ "$p" -gt 99 ] && p=99
+set -- $hist "$p"
+while [ $# -gt 8 ]; do shift; done
+printf '%s %s %s\n' "$tot" "$idle" "$*" >"$st" 2>/dev/null
+bars=""
+for v in "$@"; do
+	h=$(( 1 + v*13/100 ))
+	bars="$bars^r0,$((21-h)),3,$h^^f4^"
+done
+printf '^c#8a8d8d^󰍛 ^c#d4d6d6^%02d%%^c#8a8d8d^ %s^d^\n' "$p" "$bars"

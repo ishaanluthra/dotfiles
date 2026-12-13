@@ -1,0 +1,18 @@
+#!/bin/bash
+# sb-vol: pactl default sink. 1 mute, 4/5 +-5%. signal 4 -> pkill -RTMIN+4 dwmblocks
+sig=4  # refresh: pkill -RTMIN+4 dwmblocks (or kill -38)
+s=@DEFAULT_SINK@
+case "$BLOCK_BUTTON" in
+	1) pactl set-sink-mute $s toggle 2>/dev/null ;;
+	4) pactl set-sink-volume $s +5% 2>/dev/null ;;
+	5) pactl set-sink-volume $s -5% 2>/dev/null ;;
+esac
+vol=$(pactl get-sink-volume $s 2>/dev/null | grep -o '[0-9]*%' | head -n1)
+mute=$(pactl get-sink-mute $s 2>/dev/null)
+if [ -z "$vol" ]; then
+	printf '^c#8a8d8d^󰕿 ^c#d4d6d6^off^d^\n'
+elif [ "$mute" = "Mute: yes" ]; then
+	printf '^c#8a8d8d^󰖁 ^c#d4d6d6^mute^d^\n'
+else
+	printf '^c#8a8d8d^󰕾 ^c#d4d6d6^%s^d^\n' "$vol"
+fi

@@ -1,0 +1,7 @@
+#!/bin/bash
+# sb-mem: used ram in G
+while read -r k v _; do
+	case $k in MemTotal:) t=$v ;; MemAvailable:) a=$v; break ;; esac
+done </proc/meminfo
+u=$((t-a))
+printf '^c#8a8d8d^󰘚 ^c#d4d6d6^%d.%dG^d^\n' $((u/1048576)) $(( (u%1048576)*10/1048576 ))

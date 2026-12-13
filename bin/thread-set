@@ -1,0 +1,4 @@
+#!/bin/bash
+# thread names live in dwm now; rename with Super+n
+echo "use Super+n"
+exit 0

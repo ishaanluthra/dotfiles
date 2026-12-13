@@ -1,0 +1,31 @@
+[global]
+    font = Hack 13
+    origin = top-right
+    offset = 16x40
+    width = 360
+    padding = 12
+    horizontal_padding = 14
+    corner_radius = 0
+    frame_width = 1
+    frame_color = "#3a3c3c"
+    separator_color = frame
+    separator_height = 1
+    max_icon_size = 32
+    word_wrap = yes
+    format = "<b>%s</b>\n%b"
+
+[urgency_low]
+    background = "#111212"
+    foreground = "#8a8d8d"
+    timeout = 5
+
+[urgency_normal]
+    background = "#111212"
+    foreground = "#d4d6d6"
+    timeout = 8
+
+[urgency_critical]
+    background = "#2a2c2c"
+    foreground = "#ececec"
+    frame_color = "#9fe3ff"
+    timeout = 0

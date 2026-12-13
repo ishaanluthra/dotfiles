@@ -1,0 +1,6 @@
+#!/bin/bash
+# thread-notes: open trail notes for the current tag's thread
+set -u
+name=$(thread-name)
+mkdir -p "$HOME/notes/trails" || exit 1
+exec kitty --class ai-float -e nvim "$HOME/notes/trails/$name.md"

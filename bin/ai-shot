@@ -1,0 +1,25 @@
+#!/bin/bash
+# ai-shot: region screenshot -> ask claude about it
+set -u
+img=$(mktemp "${TMPDIR:-/tmp}/ai-shot.XXXXXX.png") || exit 1
+out=$(mktemp "${TMPDIR:-/tmp}/ai-shot.XXXXXX") || exit 1
+trap 'rm -f "$img" "$out"' EXIT
+if command -v flameshot >/dev/null 2>&1; then
+	flameshot gui --raw >"$img" 2>/dev/null
+elif command -v maim >/dev/null 2>&1; then
+	maim -s "$img" 2>/dev/null
+else
+	notify-send -u critical "Claude" "need flameshot or maim"; exit 1
+fi
+[ -s "$img" ] || exit 0   # cancelled
+q=$(printf 'explain what'"'"'s on screen\n' | dmenu -i -l 3 -p "about this:") || exit 0
+[ -n "$q" ] || q="explain what's on screen"
+notify-send -t 4000 "Claude" "thinking…"
+set -- claude -p --allowedTools Read
+[ -n "${AI_MODEL:=sonnet}" ] && set -- "$@" --model "$AI_MODEL"
+if ! "$@" "Read the image file at $img and answer: $q" </dev/null >"$out" 2>&1 || [ ! -s "$out" ]; then
+	notify-send -u critical "Claude" "request failed: $(head -c 200 "$out")"
+	exit 1
+fi
+xclip -selection clipboard <"$out"
+kitty --class ai-float -e sh -c 'less -R "$1"' _ "$out"

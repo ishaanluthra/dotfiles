@@ -1,0 +1,10 @@
+#!/bin/bash
+# ai-menu: dmenu launcher for ai-* scripts
+c=$(printf '%s\n' 'ask' 'act on selection' 'shell command' 'explain screenshot' 'chat' | dmenu -i -l 6 -p 'ai:') || exit 0
+case "$c" in
+	'ask') exec ai-ask ;;
+	'act on selection') exec ai-clip ;;
+	'shell command') exec ai-cmd ;;
+	'explain screenshot') exec ai-shot ;;
+	'chat') exec ai-chat ;;
+esac

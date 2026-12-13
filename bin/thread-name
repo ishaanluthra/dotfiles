@@ -1,0 +1,25 @@
+#!/bin/bash
+# thread-name [idx]: name of tag idx (default: current tag), from dwm's _NET_DESKTOP_NAMES
+idx=${1:-}
+if [ -z "$idx" ]; then
+	idx=$(xprop -root _NET_CURRENT_DESKTOP 2>/dev/null | sed -n 's/.*= *\([0-9][0-9]*\)$/\1/p')
+fi
+case $idx in ''|*[!0-9]*) echo misc; exit 0;; esac
+raw=$(xprop -root _NET_DESKTOP_NAMES 2>/dev/null) || { echo misc; exit 0; }
+name=$(printf '%s\n' "$raw" | awk -v want="$idx" '
+{
+	s = $0; sub(/^[^=]*=[ \t]*/, "", s)
+	n = 0; inq = 0; cur = ""; len = length(s)
+	for (i = 1; i <= len; i++) {
+		ch = substr(s, i, 1)
+		if (inq) {
+			if (ch == "\\") { i++; cur = cur substr(s, i, 1) }
+			else if (ch == "\"") { inq = 0; f[n++] = cur }
+			else cur = cur ch
+		} else if (ch == "\"") { inq = 1; cur = "" }
+	}
+	if (want < n) print f[want]
+}')
+name=$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]' | tr ' /' '--')
+greek="α β γ δ ε ζ η θ ι"; set -- $greek; eval "def=\${$((idx + 1))}"; if [ -z "$name" ] || [ "$name" = "$((idx + 1))" ] || [ "$name" = "$def" ]; then name=tag$((idx + 1)); fi
+printf '%s\n' "$name"

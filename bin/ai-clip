@@ -1,0 +1,37 @@
+#!/bin/bash
+# ai-clip: transform selection/clipboard text with claude
+set -u
+txt=$(xclip -o -selection primary 2>/dev/null)
+[ -n "$txt" ] || txt=$(xclip -o -selection clipboard 2>/dev/null)
+if [ -z "$txt" ]; then notify-send "Claude" "no selection or clipboard text"; exit 0; fi
+choice=$(printf '%s\n' "explain" "fix grammar" "summarize" "translate to english" "rewrite concise" "custom…" | dmenu -i -l 10 -p "ai:") || exit 0
+view=0
+case "$choice" in
+	explain) inst="Explain the following text clearly and briefly."; view=1 ;;
+	"fix grammar") inst="Fix grammar, spelling and punctuation of the following text. Keep meaning, tone and formatting." ;;
+	summarize) inst="Summarize the following text concisely."; view=1 ;;
+	"translate to english") inst="Translate the following text to English." ;;
+	"rewrite concise") inst="Rewrite the following text to be more concise, keeping the meaning." ;;
+	custom*)
+		inst=$(printf '' | dmenu -i -p "instruction:") || exit 0
+		[ -n "$inst" ] || exit 0 ;;
+	*) exit 0 ;;
+esac
+prompt="$inst
+Output ONLY the resulting text: no preamble, no quotes around it, no commentary, no code fences unless the text itself needs them.
+
+TEXT:
+$txt"
+out=$(mktemp "${TMPDIR:-/tmp}/ai-clip.XXXXXX") || exit 1
+trap 'rm -f "$out"' EXIT
+notify-send -t 4000 "Claude" "thinking…"
+set -- claude -p
+[ -n "${AI_MODEL:=sonnet}" ] && set -- "$@" --model "$AI_MODEL"
+if ! "$@" "$prompt" </dev/null >"$out" 2>&1 || [ ! -s "$out" ]; then
+	notify-send -u critical "Claude" "request failed: $(head -c 200 "$out")"
+	exit 1
+fi
+xclip -selection clipboard <"$out"
+notify-send "Claude: $choice (copied)" "$(head -c 200 "$out")"
+[ "$view" = 1 ] && kitty --class ai-float -e sh -c 'less -R "$1"' _ "$out"
+exit 0

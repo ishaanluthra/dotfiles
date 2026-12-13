@@ -1,0 +1,29 @@
+#!/bin/bash
+# ai-ask: dmenu question -> claude -p -> floating viewer + clipboard
+set -u
+# append_trail <question> <answer-file>: log to ~/notes/trails/<thread>.md
+append_trail() {
+	local name dir
+	name=$(thread-name)
+	dir=${AI_ASK_TRAILS:-$HOME/notes/trails}
+	mkdir -p "$dir" || return 1
+	{ printf '## %s %s\n' "$(date '+%Y-%m-%d %H:%M')" "$1"; cat "$2"; printf '\n\n'; } >>"$dir/$name.md"
+}
+if [ "${AI_ASK_DRY:-}" = 1 ]; then
+	q=${AI_ASK_Q:-test question}
+	out=$(mktemp) && printf '%s\n' "${AI_ASK_FAKE:-fake answer}" >"$out" && append_trail "$q" "$out"; rm -f "$out"; exit
+fi
+q=$(printf '' | dmenu -i -l 10 -p "λ ask:") || exit 0
+[ -n "$q" ] || exit 0
+out=$(mktemp "${TMPDIR:-/tmp}/ai-ask.XXXXXX") || exit 1
+trap 'rm -f "$out"' EXIT
+notify-send -t 4000 "Claude" "thinking…"
+set -- claude -p
+[ -n "${AI_MODEL:=sonnet}" ] && set -- "$@" --model "$AI_MODEL"
+if ! "$@" "$q" </dev/null >"$out" 2>&1 || [ ! -s "$out" ]; then
+	notify-send -u critical "Claude" "request failed: $(head -c 200 "$out")"
+	exit 1
+fi
+xclip -selection clipboard <"$out"
+kitty --class ai-float -e sh -c 'less -R "$1"' _ "$out"
+append_trail "$q" "$out"

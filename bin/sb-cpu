@@ -1,9 +1,11 @@
 #!/bin/bash
 # sb-cpu: cpu usage % from /proc/stat delta (state in $XDG_RUNTIME_DIR)
-f="${XDG_RUNTIME_DIR:-/tmp}/sb-cpu.last"
+dir="${XDG_RUNTIME_DIR:-$HOME/.cache/sb}"; mkdir -p -m 700 "$dir"
+f="$dir/sb-cpu.last"
 read -r _ u n s i w q sq st _ < /proc/stat
 tot=$((u+n+s+i+w+q+sq+st)); idle=$((i+w))
-if [ -r "$f" ]; then read -r pt pi < "$f"; else pt=0; pi=0; fi
+pt=0; pi=0; [ -r "$f" ] && read -r pt pi < "$f"
+[[ $pt =~ ^[0-9]+$ ]] || pt=0; [[ $pi =~ ^[0-9]+$ ]] || pi=0
 echo "$tot $idle" > "$f"
 dt=$((tot-pt)); di=$((idle-pi)); pct=0; [ "$dt" -gt 0 ] && pct=$(( (100*(dt-di))/dt ))
 printf '^c#8a8d8d^%s ^c#d4d6d6^%d%%^d^\n' $'\uf4bc' "$pct"

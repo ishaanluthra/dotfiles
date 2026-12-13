@@ -438,10 +438,15 @@ static const char *const autostart[] = {
 #if RENAMED_SCRATCHPADS_PATCH
 static const char *scratchpadcmd[] = {"s", "st", "-n", "spterm", NULL};
 #elif SCRATCHPADS_PATCH
-const char *spcmd1[] = {"st", "-n", "spterm", "-g", "120x34", NULL };
+#define SPK(w,h) "-o", "remember_window_size=no", "-o", "initial_window_width=" #w, "-o", "initial_window_height=" #h
+const char *spcmd1[] = {"kitty", "--class", "spterm", SPK(1152,648), NULL };
+const char *spcmd2[] = {"kitty", "--class", "spnotes", SPK(1152,648), "-e", "nvim", "/home/home/notes/inbox.md", NULL };
+const char *spcmd3[] = {"/bin/sh", "-c", "command -v spotify_player >/dev/null && exec kitty --class spmusic -o remember_window_size=no -o initial_window_width=960 -o initial_window_height=540 -e spotify_player || exec kitty --class spmusic -o remember_window_size=no -o initial_window_width=960px -o initial_window_height=540 -e ncmpcpp", NULL };
 static Sp scratchpads[] = {
    /* name          cmd  */
    {"spterm",      spcmd1},
+   {"spnotes",     spcmd2},
+   {"spmusic",     spcmd3},
 };
 #endif // SCRATCHPADS_PATCH
 
@@ -525,10 +530,22 @@ static const Rule rules[] = {
 	RULE(.class = "Gimp", .isfloating = 1)
 	RULE(.class = "ai-float", .isfloating = 1)
 	RULE(.class = "Firefox", .tags = 1 << 8, .bw = 0)
+	RULE(.class = "Helium", .tags = 1 << 1)
+	RULE(.class = "helium", .tags = 1 << 1)
+	RULE(.class = "Spotify", .tags = 1 << 8)
+	RULE(.class = "discord", .tags = 1 << 7)
+	RULE(.class = "TelegramDesktop", .tags = 1 << 7)
+	RULE(.class = "Signal", .tags = 1 << 7)
+	RULE(.class = "kitty", .isterminal = 1)
+	RULE(.title = "Event Tester", .noswallow = 1)
+	RULE(.class = "dmenu", .noswallow = 1)
+	RULE(.class = "ai-float", .noswallow = 1)
 	#if RENAMED_SCRATCHPADS_PATCH
 	RULE(.instance = "spterm", .scratchkey = 's', .isfloating = 1)
 	#elif SCRATCHPADS_PATCH
-	RULE(.instance = "spterm", .tags = SPTAG(0), .isfloating = 1)
+	RULE(.instance = "spterm", .tags = SPTAG(0), .isfloating = 1, .iscentered = 1)
+	RULE(.instance = "spnotes", .tags = SPTAG(1), .isfloating = 1, .iscentered = 1)
+	RULE(.instance = "spmusic", .tags = SPTAG(2), .isfloating = 1, .iscentered = 1)
 	#endif // SCRATCHPADS_PATCH
 };
 
@@ -886,8 +903,6 @@ static const char *aishot[]   = { "ai-shot", NULL };
 static const char *aichat[]   = { "ai-chat", NULL };
 static const char *winoverview[] = { "win-overview", NULL };
 static const char *threadnotes[] = { "thread-notes", NULL };
-static const char *playmus[]  = { "mpc", "play", NULL };
-static const char *pausemus[] = { "mpc", "pause", NULL };
 
 #if BAR_STATUSCMD_PATCH
 #if BAR_DWMBLOCKS_PATCH
@@ -1030,7 +1045,16 @@ static const Key keys[] = {
 	{ MODKEY|ShiftMask,             XK_a,      spawn,          {.v = aiclip } },
 	{ MODKEY,                       XK_c,      spawn,          {.v = aicmd } },
 	{ MODKEY,                       XK_s,      spawn,          {.v = aishot } },
-	{ MODKEY,                       XK_grave,  spawn,          {.v = aichat } },
+	{ MODKEY|ShiftMask,             XK_grave,  spawn,          {.v = aichat } },
+	{ MODKEY,                       XK_grave,  togglescratch,  {.ui = 0 } },
+	{ MODKEY,                       XK_u,      togglescratch,  {.ui = 1 } },
+	{ MODKEY,                       XK_m,      togglescratch,  {.ui = 2 } },
+	{ MODKEY|ShiftMask,             XK_m,      setlayout,      {.v = &layouts[2]} },
+	{ MODKEY,                       XK_bracketleft,  shiftviewclients, { .i = -1 } },
+	{ MODKEY,                       XK_bracketright, shiftviewclients, { .i = +1 } },
+	{ 0,                            XK_Print,  spawn,          SHCMD("flameshot gui") },
+	{ ShiftMask,                    XK_Print,  spawn,          SHCMD("mkdir -p ~/pics/screens; flameshot full -p ~/pics/screens") },
+	{ ControlMask,                  XK_Print,  spawn,          SHCMD("flameshot full -c") },
 	{ MODKEY,                       XK_n,      nametag,        {0} },
 	{ MODKEY,                       XK_Tab,    spawn,          {.v = winoverview } },
 	{ MODKEY,                       XK_o,      spawn,          {.v = threadnotes } },
@@ -1043,9 +1067,10 @@ static const Key keys[] = {
 	{ 0, XF86XK_AudioLowerVolume,  spawn, SHCMD("pactl set-sink-volume @DEFAULT_SINK@ -5%; pkill -RTMIN+4 dwmblocks") },
 	{ 0, XF86XK_AudioRaiseVolume,  spawn, SHCMD("pactl set-sink-volume @DEFAULT_SINK@ +5%; pkill -RTMIN+4 dwmblocks") },
 	{ 0, XF86XK_AudioMute,         spawn, SHCMD("pactl set-sink-mute @DEFAULT_SINK@ toggle; pkill -RTMIN+4 dwmblocks") },
-	{ 0, XF86XK_AudioPlay,         spawn, {.v = playmus} },
-	{ 0, XF86XK_AudioPrev,         spawn, {.v = pausemus} },
-	{ 0, XF86XK_AudioPause,        spawn, {.v = pausemus} },
+	{ 0, XF86XK_AudioPlay,         spawn, SHCMD("playerctl play-pause") },
+	{ 0, XF86XK_AudioNext,         spawn, SHCMD("playerctl next") },
+	{ 0, XF86XK_AudioPrev,         spawn, SHCMD("playerctl previous") },
+	{ 0, XF86XK_AudioPause,        spawn, SHCMD("playerctl pause") },
 	{ MODKEY,                       XK_h,      setmfact,       {.f = -0.05} },
 	{ MODKEY,                       XK_l,      setmfact,       {.f = +0.05} },
 	{ MODKEY|ShiftMask,             XK_h,      setcfact,       {.f = +0.25} },
@@ -1071,7 +1096,6 @@ static const Key keys[] = {
 	{ MODKEY|ShiftMask,             XK_c,      killclient,     {0} },
 	{ MODKEY,                       XK_t,      setlayout,      {.v = &layouts[0]} },
 	{ MODKEY,                       XK_f,      setlayout,      {.v = &layouts[1]} },
-	{ MODKEY,                       XK_m,      setlayout,      {.v = &layouts[2]} },
 	{ MODKEY,                       XK_space,  setlayout,      {0} },
 	{ MODKEY|ShiftMask,             XK_space,  togglefloating, {0} },
 	{ MODKEY,                       XK_0,      view,           {.ui = ~0 } },

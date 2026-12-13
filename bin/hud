@@ -5,7 +5,7 @@ set -u
 CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/hud
 APPS=$CACHE/apps
 DIRS=(/usr/share/applications "$HOME/.local/share/applications")
-HEAD=$'✦ ask claude…\n◇ act on selection\n▣ explain screenshot\n≡ windows'
+HEAD=$'✦ ask claude…\n◇ act on selection\n▣ explain screenshot\n≡ windows\n⧉ clipboard'
 
 build_apps() {
 	mkdir -p "$CACHE"
@@ -78,6 +78,7 @@ decide() {
 		"◇ act on selection") printf 'clip\t\n'; return ;;
 		"▣ explain screenshot") printf 'shot\t\n'; return ;;
 		"≡ windows") printf 'overview\t\n'; return ;;
+		"⧉ clipboard") printf 'clip-hist\t\n'; return ;;
 		"win  "*) printf 'win\t%s\n' "${t##*$'\t'}"; return ;;
 		"app  "*) printf 'app\t%s\n' "${t##* · }"; return ;;
 		"run  "*) printf 'run\t%s\n' "${t#run  }"; return ;;
@@ -102,6 +103,7 @@ act() {
 		clip) exec ai-clip ;;
 		shot) exec ai-shot ;;
 		overview) exec win-overview ;;
+		clip-hist) command -v clipmenu >/dev/null && exec env CM_LAUNCHER=dmenu clipmenu -i -l 12 -p "⧉" || exec notify-send "clipmenu not installed" ;;
 		win) exec xdotool windowactivate "$arg" ;;
 		app) launch_app "$arg" ;;
 		run) setsid -f sh -c "$arg" >/dev/null 2>&1 ;;

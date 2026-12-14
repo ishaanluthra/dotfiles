@@ -203,8 +203,17 @@ list() {
 	static_lines | awk -F'|' '{ printf "%-22s  %s   [%s]\n", $1, $2, $3 }'
 }
 
+# default view: only the custom/AI keys; `keys --all` shows every dwm binding too
+mine() {
+	grep -E '\[(ai|apps|scratch|screenshot|hud|bar|nvim)\]$|\[media\]$|\[workspace\]$' |
+		grep -vE '^(Alt\+Shift\+p|Alt\+Shift\+Enter) |\[media\]$' |
+		grep -vE '^Alt\+(Esc|0|Shift\+0|1\.\.9) '
+	list | grep -E '^(Alt\+v|Alt\+Shift\+f) '
+}
+
 case "${1:-}" in
-	--list) list; exit ;;
+	--all) list; exit ;;
+	--list) list | mine; exit ;;
 	--check)
 		n=$(awk '/^static const Key keys\[\]/{k=1;next} k&&/^};/{exit} k&&/^[ \t]*(\{|TAGKEYS\()/{c++} END{print c}' "$CFG")
 		e=$(gen 2>/dev/null | wc -l)
@@ -213,7 +222,7 @@ case "${1:-}" in
 		exit ;;
 esac
 
-sel=$(list | dmenu -i -l 25 -p 'shortcuts') || exit 0
+sel=$(list | mine | dmenu -i -l 25 -p 'shortcuts') || exit 0
 [ -n "$sel" ] || exit 0
 if command -v xclip >/dev/null 2>&1; then
 	printf '%s' "${sel:0:22}" | sed 's/[[:space:]]*$//' | xclip -selection clipboard

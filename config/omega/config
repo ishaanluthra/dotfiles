@@ -1,0 +1,9 @@
+# omega config (sourced by bash)
+OMEGA_MODEL=haiku            # claude -p --model
+OMEGA_MAX_CALLS=150          # AI calls per day
+OMEGA_MAX_REC=15             # max record seconds
+OMEGA_SILENCE=1.2            # seconds of silence to stop
+OMEGA_VAD_THRESH=600         # int16 RMS speech threshold (raise if mic noisy)
+OMEGA_WHISPER_MODEL=$HOME/.cache/omega/models/ggml-base.en.bin
+OMEGA_PIPER_VOICE=$HOME/.cache/omega/voices/en_GB-alan-medium.onnx
+OMEGA_ESPEAK_ARGS="-v en-gb+m3 -s 175 -p 40"

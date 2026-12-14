@@ -86,6 +86,11 @@ function shcmd(a,   c) {
 	if (c ~ /^pactl set-sink-volume.* -[0-9]+%/) return "volume down 5%"
 	if (c ~ /^pactl set-sink-mute/) return "mute toggle"
 	if (c ~ /^pactl/) return "volume (pactl)"
+	if (c ~ /^omega listen/) { sec_ = "ai"; return "Ω talk (voice; again = stop)" }
+	if (c ~ /^omega stop/) { sec_ = "ai"; return "Ω stop speaking" }
+	if (c ~ /^omega quiz/) { sec_ = "ai"; return "Ω quiz me on this video/topic" }
+	if (c ~ /^omega-play/) { sec_ = "media"; return "play copied link in mpv (Ω can read it)" }
+	if (c ~ /^cinema/) { sec_ = "media"; return "cinema mode toggle" }
 	sec_ = "apps"; raw_ = 1
 	return "run: " substr(c, 1, 40)
 }

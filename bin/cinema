@@ -1,0 +1,19 @@
+#!/bin/bash
+# cinema: toggle bar hidden + focused window fullscreen
+rt=${XDG_RUNTIME_DIR:-/tmp}/omega; mkdir -p "$rt"; chmod 700 "$rt"
+st=$rt/cinema; sock=$rt/mpv.sock
+wid=$(xdotool getactivewindow 2>/dev/null)
+class=$(xdotool getwindowclassname "$wid" 2>/dev/null)
+fs() { # $1 = yes|no
+	if [ "$class" = mpv ] && [ -S "$sock" ]; then
+		printf '{"command":["set_property","fullscreen",%s]}\n' "$([ "$1" = yes ] && echo true || echo false)" \
+			| socat -t0.2 - "UNIX-CONNECT:$sock" >/dev/null 2>&1
+	else
+		xdotool key --window "$wid" F11
+	fi
+}
+if [ -e "$st" ]; then
+	rm -f "$st"; fs no; xdotool key alt+b; echo "cinema off"
+else
+	: > "$st"; xdotool key alt+b; fs yes; echo "cinema on"
+fi

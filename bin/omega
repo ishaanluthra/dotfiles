@@ -1,0 +1,260 @@
+#!/bin/bash
+# omega: voice assistant core. listen | ask "<text>" | quiz | brief | stop
+# helpers: omega-vad (silence detect). optional: omega-ctl, omega-context, cinema.
+set -u
+for _l in C.UTF-8 C.utf8 en_US.UTF-8; do locale -a 2>/dev/null | grep -qixF "$_l" && { export LC_ALL=$_l; break; }; done
+CFG=${OMEGA_CONFIG:-$HOME/.config/omega/config}
+OMEGA_MODEL=haiku OMEGA_MAX_CALLS=150 OMEGA_MAX_REC=15 OMEGA_SILENCE=1.2 OMEGA_VAD_THRESH=600
+OMEGA_WHISPER_MODEL=$HOME/.cache/omega/models/ggml-base.en.bin
+OMEGA_PIPER_VOICE=$HOME/.cache/omega/voices/en_GB-alan-medium.onnx
+OMEGA_ESPEAK_ARGS="-v en-gb+m3 -s 175 -p 40"
+[ -r "$CFG" ] && . "$CFG"
+CACHE=$HOME/.cache/omega
+RT=${XDG_RUNTIME_DIR:-/tmp}/omega
+NOTES=$HOME/notes
+mkdir -p "$CACHE" "$RT" "$NOTES/trails" || exit 1
+HIST=$RT/history.jsonl LAST=$RT/last.txt USAGE=$CACHE/usage.log
+command -v notify-send >/dev/null 2>&1 || notify-send() { :; }
+
+note() { # note <title> <body> [timeout-ms]
+	notify-send -a "Ω" -t "${3:-4000}" -h string:x-dunst-stack-tag:omega-card "$1" "$2"
+}
+
+# ---------- speech ----------
+stop_speech() {
+	local p
+	if [ -r "$RT/tts.pid" ]; then
+		p=$(<"$RT/tts.pid")
+		[ -n "$p" ] && kill -- "-$p" 2>/dev/null
+		rm -f "$RT/tts.pid"
+	fi
+	return 0
+}
+speak() {
+	local t
+	t=$(printf '%s' "$1" | tr -d '*_`#' | tr '\n' ' ')
+	[ -n "$t" ] || return 0
+	[ "${OMEGA_DRY:-}" = 1 ] && return 0
+	stop_speech
+	printf '%s' "$t" >"$RT/tts.txt"
+	if command -v piper >/dev/null 2>&1 && [ -r "$OMEGA_PIPER_VOICE" ]; then
+		local rate=22050 pl=pw-play
+		command -v pw-play >/dev/null 2>&1 || pl=aplay
+		[ -r "$OMEGA_PIPER_VOICE.json" ] && rate=$(jq -r '.audio.sample_rate // 22050' "$OMEGA_PIPER_VOICE.json" 2>/dev/null)
+		setsid -f bash -c 'echo $$ >"$1/tts.pid"; if [ "$4" = pw-play ]; then piper -q -m "$2" --output-raw <"$1/tts.txt" | pw-play --rate "$3" --channels 1 --format s16 -; else piper -q -m "$2" --output-raw <"$1/tts.txt" | aplay -q -r "$3" -f S16_LE -t raw -; fi' _ "$RT" "$OMEGA_PIPER_VOICE" "$rate" "$pl" </dev/null >/dev/null 2>&1
+	elif command -v espeak-ng >/dev/null 2>&1; then
+		# shellcheck disable=SC2086
+		setsid -f bash -c 'echo $$ >"$1/tts.pid"; shift; exec espeak-ng "$@" -f "$RT_TXT"' _ "$RT" $OMEGA_ESPEAK_ARGS </dev/null >/dev/null 2>&1 || true
+		:
+	fi
+}
+# espeak path needs RT_TXT; export it for the child
+export RT_TXT="$RT/tts.txt"
+
+# ---------- AI (single guarded entry) ----------
+ai_call() { # ai_call <prompt> ; answer on stdout, rc!=0 on failure
+	local prompt=$1 today n out rc err
+	if [ "${OMEGA_DRY:-}" = 1 ]; then printf '%s\n' "$prompt"; return 0; fi
+	today=$(date +%F)
+	n=$(grep -c "^$today " "$USAGE" 2>/dev/null); n=${n:-0}
+	if [ "$n" -ge "$OMEGA_MAX_CALLS" ]; then
+		note "Ω" "Daily AI limit ($OMEGA_MAX_CALLS) reached."; echo "omega: usage limit reached" >&2; return 2
+	fi
+	command -v claude >/dev/null 2>&1 || { echo "omega: claude CLI missing" >&2; return 1; }
+	err=$(mktemp "$RT/err.XXXXXX")
+	out=$(cd "$RT" && timeout 60 claude -p --model "${AI_MODEL:-$OMEGA_MODEL}" --no-session-persistence --disable-slash-commands \
+		--system-prompt "You are Ω, a concise voice assistant. Plain spoken English only." "$prompt" </dev/null 2>"$err")
+	rc=$?
+	printf '%s %s %s %s\n' "$today" "$(date +%T)" "${#prompt}" "${#out}" >>"$USAGE"
+	if [ $rc -ne 0 ] || [ -z "$out" ]; then
+		echo "omega: ai failed rc=$rc $(head -c 200 "$err")" >&2; rm -f "$err"; return 1
+	fi
+	rm -f "$err"; printf '%s\n' "$out"
+}
+
+thread() { thread-name 2>/dev/null || echo misc; }
+trail_append() { # <question> <answer>
+	local f="$NOTES/trails/$(thread).md"
+	printf '## %s %s\n%s\n\n' "$(date '+%Y-%m-%d %H:%M')" "$1" "$2" >>"$f"
+}
+ctx() { local c; c=$(omega-context 2>/dev/null) || c=; [ -n "$c" ] && printf '%s' "$c" | jq -e . >/dev/null 2>&1 || c='{}'; printf '%s' "$c" | head -c 8000; }
+
+# ---------- local intents ----------
+num() { # words -> digits for a few common cases
+	case $1 in
+	one) echo 1;; two) echo 2;; three) echo 3;; four) echo 4;; five) echo 5;; six) echo 6;; seven) echo 7;; eight) echo 8;; nine) echo 9;;
+	ten) echo 10;; fifteen) echo 15;; twenty) echo 20;; thirty) echo 30;; sixty) echo 60;; *) echo "$1";;
+	esac
+}
+ctl() {
+	echo "route: local omega-ctl $*"
+	[ "${OMEGA_DRY:-}" = 1 ] && return 0
+	if command -v omega-ctl >/dev/null 2>&1; then omega-ctl "$@"; else note "Ω" "omega-ctl not installed"; fi
+}
+m() { [[ $l =~ $1 ]]; }
+route_local() { # returns 0 if handled
+	local q=$1 l n x
+	l=$(printf '%s' "$q" | tr '[:upper:]' '[:lower:]' | sed -E 's/([0-9])\.([0-9])/\1 point \2/g; s/[[:punct:]]+/ /g; s/[[:space:]]+/ /g; s/^ //; s/ $//; s/^(hey |ok |okay )?(omega |ω )//')
+	local W='(one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|sixty|[0-9]+)'
+	if m "^(stop|shut up|be quiet|quiet|silence|cancel)$"; then echo "route: local stop"; stop_speech; return 0
+	elif m "^(pause|stop video|pause (the )?video)$"; then ctl pause; return 0
+	elif m "^(play|resume|unpause|continue|play video|resume (the )?video)$"; then ctl play; return 0
+	elif m "^(go )?(back|rewind)( up)? $W( sec| secs| second| seconds)?$"; then n=$(num "${BASH_REMATCH[4]}"); ctl back "$n"; return 0
+	elif m "^(go )?(forward|skip|fast forward)( ahead)? $W( sec| secs| second| seconds)?$"; then n=$(num "${BASH_REMATCH[4]}"); ctl forward "$n"; return 0
+	elif m "^(set )?speed( to)? ([0-9]+( point [0-9]+)?(\.[0-9]+)?)( x| times)?$"; then x=${BASH_REMATCH[3]// point /.}; ctl speed "$x"; return 0
+	elif m "^(faster|speed up|go faster)$"; then ctl faster; return 0
+	elif m "^(slower|slow down|go slower)$"; then ctl slower; return 0
+	elif m "^open (my )?notes$"; then echo "route: local thread-notes"; [ "${OMEGA_DRY:-}" = 1 ] || setsid -f thread-notes </dev/null >/dev/null 2>&1; return 0
+	elif m "^open (my )?(.+) notes$"; then
+		x=${BASH_REMATCH[2]}; echo "route: local open-notes $x"
+		if [ "${OMEGA_DRY:-}" != 1 ]; then
+			local f; f=$(ls "$NOTES/trails/"*"${x// /-}"*.md 2>/dev/null | head -1)
+			if [ -n "$f" ]; then setsid -f kitty --class ai-float -e nvim "$f" </dev/null >/dev/null 2>&1
+			else setsid -f notes-search </dev/null >/dev/null 2>&1; fi
+		fi; return 0
+	elif m "^new (workspace|thread|tag)( for)? (.+)$"; then
+		x=${BASH_REMATCH[3]}; echo "route: local new-workspace $x"
+		if [ "${OMEGA_DRY:-}" != 1 ]; then xdotool key alt+n; sleep 0.4; xdotool type --delay 20 -- "$x"; xdotool key Return; fi; return 0
+	elif m "^(cinema|cinema mode|movie mode|movie time)$"; then echo "route: local cinema"; [ "${OMEGA_DRY:-}" = 1 ] || { command -v cinema >/dev/null 2>&1 && setsid -f cinema </dev/null >/dev/null 2>&1 || note "Ω" "cinema not installed"; }; return 0
+	elif m "^(save that|save this|save it|remember that)$"; then
+		echo "route: local save"
+		if [ -s "$LAST" ]; then [ "${OMEGA_DRY:-}" = 1 ] || { trail_append "saved" "$(cat "$LAST")"; note "Ω" "Saved to $(thread) trail" 3000; }; else note "Ω" "Nothing to save"; fi; return 0
+	elif m "^(quiz me|quiz|test me)$"; then echo "route: local quiz"; [ "${OMEGA_DRY:-}" = 1 ] || cmd_quiz; return 0
+	elif m "^(brief|briefing|morning brief|good morning)$"; then echo "route: local brief"; cmd_brief; return 0
+	fi
+	return 1
+}
+
+# ---------- ask ----------
+cmd_ask() {
+	local q=${*:-}
+	[ -n "$q" ] || { q=$(printf '' | dmenu -i -p "Ω:" ) || return 0; }
+	[ -n "$q" ] || return 0
+	route_local "$q" && return 0
+	echo "route: ai"
+	local hist c prompt ans
+	hist=$(tail -n 4 "$HIST" 2>/dev/null | jq -r '"User: \(.q)\nΩ: \(.a)"' 2>/dev/null)
+	c=$(ctx)
+	prompt="You are Ω, a Tony-Stark-style learning assistant speaking aloud. Answer in 2-4 short spoken-style sentences, no markdown, no lists. If the context has a video transcript window, use it to resolve 'this', 'that', 'he', 'she'. Say so plainly when unsure; never invent.
+
+Context JSON: $c
+
+Recent conversation:
+${hist:-(none)}
+
+User: $q
+Ω:"
+	[ "${OMEGA_DRY:-}" != 1 ] && note "Ω" "thinking…" 3000
+	ans=$(ai_call "$prompt") || { [ "${OMEGA_DRY:-}" = 1 ] || note "Ω" "failed (see usage/limit)"; return 1; }
+	printf '%s\n' "$ans"
+	[ "${OMEGA_DRY:-}" = 1 ] && return 0
+	printf '%s\n' "$ans" >"$LAST"
+	jq -nc --arg q "$q" --arg a "$ans" '{q:$q,a:$a}' >>"$HIST"
+	tail -n 4 "$HIST" >"$HIST.t" && mv "$HIST.t" "$HIST"
+	trail_append "$q" "$ans"
+	speak "$ans"
+	note "Ω" "$ans" 12000
+}
+
+# ---------- listen ----------
+stt_bin() { for b in whisper-cli whisper-cpp whisper.cpp; do command -v "$b" && return 0; done; return 1; }
+listen_session() {
+	echo $$ >"$RT/sess.pid"
+	rm -f "$RT/in.wav"
+	pw-record --rate 16000 --channels 1 --format s16 "$RT/in.wav" &
+	local rp=$!
+	echo $rp >"$RT/rec.pid"
+	note "Ω listening…" "speak now (Alt+key again to stop)" 20000
+	omega-vad "$RT/in.wav" "$rp" "$OMEGA_MAX_REC" "$OMEGA_SILENCE" "$OMEGA_VAD_THRESH"
+	kill -INT "$rp" 2>/dev/null; wait "$rp" 2>/dev/null
+	rm -f "$RT/rec.pid" "$RT/sess.pid"
+	note "Ω" "transcribing…" 3000
+	local txt
+	txt=$("$(stt_bin)" -m "$OMEGA_WHISPER_MODEL" -f "$RT/in.wav" -nt -np -l en 2>/dev/null | sed -E 's/\[[^]]*\]//g; s/\([^)]*\)//g' | tr '\n' ' ' | sed -E 's/^ +| +$//g; s/ +/ /g')
+	if [ -z "$txt" ]; then note "Ω" "didn't catch that" 3000; return 0; fi
+	echo "heard: $txt"
+	cmd_ask "$txt"
+}
+cmd_listen() {
+	if [ -r "$RT/sess.pid" ] && kill -0 "$(<"$RT/sess.pid")" 2>/dev/null; then
+		[ -r "$RT/rec.pid" ] && kill -INT "$(<"$RT/rec.pid")" 2>/dev/null
+		return 0
+	fi
+	stop_speech
+	if ! stt_bin >/dev/null || [ ! -r "$OMEGA_WHISPER_MODEL" ]; then
+		echo "stt: whisper not installed, typed fallback"
+		cmd_ask; return
+	fi
+	command -v pw-record >/dev/null 2>&1 || { cmd_ask; return; }
+	setsid -f "$0" _session </dev/null >>"$RT/log" 2>&1
+}
+
+# ---------- quiz ----------
+cmd_quiz() {
+	local m c raw qs i q a n ok=0 name rev due ga grade total
+	name=$(thread); c=$(ctx)
+	if [ "$c" = '{}' ] || [ ${#c} -lt 20 ]; then
+		m=$(tail -n 200 "$NOTES/trails/$name.md" 2>/dev/null)
+	else m=$c; fi
+	[ -n "$m" ] || { speak "I have nothing to quiz you on yet."; note "Ω" "no material for quiz"; return 0; }
+	raw=$(ai_call "Write 3 short quiz questions testing understanding of the material below. Reply with ONLY a JSON array of 3 objects like [{\"q\":\"...\",\"a\":\"short correct answer\"}], no code fences.
+
+Material:
+$m") || return 1
+	[ "${OMEGA_DRY:-}" = 1 ] && { printf '%s\n' "$raw"; return 0; }
+	qs=$(printf '%s' "$raw" | sed -E '/^```/d' | jq -c '.[0:3]' 2>/dev/null) || { note "Ω" "bad quiz JSON"; return 1; }
+	total=$(printf '%s' "$qs" | jq length)
+	local answers=()
+	for ((i = 0; i < total; i++)); do
+		q=$(printf '%s' "$qs" | jq -r ".[$i].q")
+		speak "Question $((i + 1)). $q"
+		a=$(printf '' | dmenu -i -p "Q$((i + 1)): $q") || a=""
+		stop_speech
+		answers+=("$a")
+	done
+	local gin
+	gin=$(printf '%s' "$qs" | jq -c --argjson ans "$(printf '%s\n' "${answers[@]}" | jq -R . | jq -sc .)" 'to_entries|map({q:.value.q,expected:.value.a,answer:$ans[.key]})')
+	ga=$(ai_call "Grade each quiz answer leniently (meaning matters, not wording). Reply with ONLY a JSON array of booleans, one per item, no code fences.
+$gin") || return 1
+	grade=$(printf '%s' "$ga" | sed -E '/^```/d' | jq -c . 2>/dev/null) || { note "Ω" "bad grade JSON"; return 1; }
+	mkdir -p "$NOTES/review"; rev="$NOTES/review/$name.md"; due=$(date -d '+2 days' +%F)
+	for ((i = 0; i < total; i++)); do
+		if [ "$(printf '%s' "$grade" | jq -r ".[$i]")" = true ]; then ok=$((ok + 1))
+		else
+			printf -- '- [ ] DUE:%s Q: %s A: %s\n' "$due" "$(printf '%s' "$qs" | jq -r ".[$i].q")" "$(printf '%s' "$qs" | jq -r ".[$i].a")" >>"$rev"
+		fi
+	done
+	speak "You got $ok of $total.$([ "$ok" -lt "$total" ] && echo " I saved the ones you missed for review.")"
+	note "Ω quiz" "$ok / $total correct" 8000
+	echo "score: $ok/$total"
+}
+
+# ---------- brief ----------
+cmd_brief() {
+	local today due=0 f n topics=() t y0 y1 msg
+	today=$(date +%F)
+	for f in "$NOTES"/review/*.md; do
+		[ -e "$f" ] || continue
+		n=$(awk -v t="$today" '/^- \[ \] DUE:/{d=substr($0,12,10); if(d<=t)c++} END{print c+0}' "$f")
+		due=$((due + n))
+	done
+	y0=$(date -d yesterday +%F); y1=$today
+	while IFS= read -r f; do topics+=("$(basename "$f" .md)"); done < <(find "$NOTES/trails" -maxdepth 1 -name '*.md' -newermt "$y0 00:00" ! -newermt "$y1 00:00" 2>/dev/null | sort)
+	msg="Good morning."
+	if [ "$due" -gt 0 ]; then msg="$msg You have $due review item$([ "$due" -gt 1 ] && echo s) due today."; else msg="$msg No reviews due today."; fi
+	if [ "${#topics[@]}" -gt 0 ]; then t=$(printf '%s, ' "${topics[@]}"); msg="$msg Yesterday you worked on ${t%, }."; else msg="$msg Nothing was logged yesterday."; fi
+	msg="$msg Say quiz me when you're ready."
+	echo "$msg"
+	[ "${OMEGA_DRY:-}" = 1 ] && return 0
+	speak "$msg"; note "Ω brief" "$msg" 12000
+}
+
+case ${1:-} in
+listen) cmd_listen ;;
+_session) listen_session ;;
+ask) shift; cmd_ask "$@" ;;
+quiz) cmd_quiz ;;
+brief) cmd_brief ;;
+stop) stop_speech; [ -r "$RT/rec.pid" ] && kill -INT "$(<"$RT/rec.pid")" 2>/dev/null; echo "route: stop"; exit 0 ;;
+*) echo "usage: omega listen|ask \"text\"|quiz|brief|stop" >&2; exit 2 ;;
+esac

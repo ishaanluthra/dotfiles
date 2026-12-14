@@ -1,21 +1,25 @@
 #!/bin/bash
 # claude-ping: Claude Code hook. Pings the desktop when Claude needs you or finishes a long turn.
-# usage (from hooks): claude-ping start|stop|need   (hook JSON on stdin)
+# usage (from hooks): claude-ping start|stop|need|status "<text>"   (hook JSON on stdin)
 set -u
 d="${XDG_RUNTIME_DIR:-$HOME/.cache}/claude-ping"; [ -d "$d" ] || mkdir -p -m 700 "$d"
 in=$(cat); sid=$(jq -r '.session_id // "x"' <<<"$in" | tr -cd 'a-zA-Z0-9-'); cwd=$(jq -r '.cwd // ""' <<<"$in")
 proj=${cwd##*/}; [ -n "$proj" ] || proj=claude
 min=${CLAUDE_PING_MIN:-20}   # only ping for turns longer than this many seconds
+ov() { command -v omega-overlay >/dev/null 2>&1 && omega-overlay "$@" || true; }
 mark() { printf '%s\n' "$1" > "$d/pending"; pkill -RTMIN+1 dwmblocks 2>/dev/null || true; }
 case ${1:-} in
-	start) printf '%(%s)T\n' -1 > "$d/$sid" ;;
+	start) printf '%(%s)T\n' -1 > "$d/$sid"; ov show --id "$sid" "$proj · thinking" ;;
 	stop)
+		ov hide --id "$sid"
 		[ -r "$d/$sid" ] || exit 0
 		read -r t0 < "$d/$sid"; rm -f "$d/$sid"; printf -v now '%(%s)T' -1
 		el=$(( now - t0 )); [ "$el" -ge "$min" ] || exit 0
 		mark "$proj"; command -v notify-send >/dev/null && notify-send -a Ω "Ω done · $proj" "finished after ${el}s" ;;
 	need)
 		msg=$(jq -r '.message // "waiting for you"' <<<"$in")
+		ov need --id "$sid" "$proj · needs you"
 		mark "$proj"; command -v notify-send >/dev/null && notify-send -a Ω -u critical "Ω needs you · $proj" "$msg" ;;
+	status) ov status --id "$sid" "$proj · ${2:-working}" ;;   # PreToolUse-friendly: claude-ping status "<text>"
 esac
 exit 0

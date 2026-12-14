@@ -1,0 +1,48 @@
+#!/bin/bash
+# omega-context: compact JSON of desktop + video context
+rt=${XDG_RUNTIME_DIR:-/tmp}/omega
+sock=$rt/mpv.sock
+subs=${XDG_CACHE_HOME:-$HOME/.cache}/omega/subs
+wid=$(xdotool getactivewindow 2>/dev/null)
+title=; class=
+if [ -n "$wid" ]; then
+	title=$(xdotool getwindowname "$wid" 2>/dev/null)
+	class=$(xdotool getwindowclassname "$wid" 2>/dev/null)
+fi
+topic=$(~/.local/bin/thread-name 2>/dev/null)
+
+video=null
+if [ -S "$sock" ]; then
+	props=(media-title path time-pos duration pause speed)
+	req=; i=1
+	for p in "${props[@]}"; do req+="{\"command\":[\"get_property\",\"$p\"],\"request_id\":$i}"$'\n'; i=$((i+1)); done
+	resp=$(printf '%s' "$req" | socat -t0.05 - "UNIX-CONNECT:$sock" 2>/dev/null)
+	if [ -n "$resp" ]; then
+		# transcript lookup
+		path=$(jq -rs '[.[]|select(.request_id==2)][0].data // ""' <<<"$resp" 2>/dev/null)
+		id=
+		if [[ $path =~ (v=|youtu\.be/|shorts/|embed/)([A-Za-z0-9_-]{11}) ]]; then id=${BASH_REMATCH[2]}
+		elif [ -f "$rt/current.json" ]; then id=$(jq -r '.id // empty' "$rt/current.json" 2>/dev/null); fi
+		tf=
+		[ -n "$id" ] && [ -f "$subs/$id.txt" ] && tf=$subs/$id.txt
+		pos=$(jq -rs '[.[]|select(.request_id==3)][0].data // 0' <<<"$resp")
+		tw=
+		if [ -n "$tf" ]; then
+			tw=$(awk -v pos="$pos" 'match($0,/^\[[0-9]+:[0-9]+\]/){ split(substr($0,2,RLENGTH-2),a,":"); t=a[1]*60+a[2]; if (t>=pos-150 && t<=pos+15) print }' "$tf")
+		fi
+		video=$(jq -cs --arg tf "$tf" --arg path "$path" --arg tw "$tw" '
+			def g($i): ([.[]|select(.request_id==$i)][0].data);
+			{title:(g(1) // $path), url:$path, pos_s:(g(3)//0), duration_s:g(4), paused:(g(5)//false), speed:(g(6)//1),
+			 transcript_file:(if $tf=="" then null else $tf end),
+			 transcript_window:(if $tf=="" then null else $tw end)}' <<<"$resp" 2>/dev/null) || video=null
+		[ -z "$video" ] && video=null
+	fi
+fi
+
+if [ "$video" = null ] && [[ $title == *YouTube* ]]; then
+	t=${title% - YouTube*}
+	video=$(jq -cn --arg t "$t" '{title:$t,source:"browser"}')
+fi
+
+jq -cn --arg w "$title" --arg c "$class" --arg t "$topic" --argjson v "$video" \
+	'{window:$w,class:$c,topic:$t,video:$v}'

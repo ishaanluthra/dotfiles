@@ -1,0 +1,37 @@
+#!/bin/bash
+# omega-ctl <verb> [arg]: control mpv via IPC, else playerctl
+sock=${XDG_RUNTIME_DIR:-/tmp}/omega/mpv.sock
+verb=${1:-}; arg=${2:-}
+usage() { echo "usage: omega-ctl pause|play|toggle|back N|forward N|speed X|faster|slower|quit"; exit 2; }
+[ -z "$verb" ] && usage
+num() { [[ $1 =~ ^[0-9]+(\.[0-9]+)?$ ]] || { echo "bad number: $1"; exit 2; }; }
+ipc() { printf '%s\n' "$1" | socat -t0.2 - "UNIX-CONNECT:$sock" 2>/dev/null; }
+alive=0
+[ -S "$sock" ] && [ -n "$(ipc '{"command":["get_property","pause"]}')" ] && alive=1
+
+if [ $alive = 1 ]; then
+	case $verb in
+		pause) ipc '{"command":["set_property","pause",true]}' >/dev/null; echo "paused";;
+		play) ipc '{"command":["set_property","pause",false]}' >/dev/null; echo "playing";;
+		toggle) ipc '{"command":["cycle","pause"]}' >/dev/null; echo "toggled";;
+		back) num "${arg:-10}"; ipc "{\"command\":[\"seek\",-${arg:-10},\"relative\"]}" >/dev/null; echo "back ${arg:-10}s";;
+		forward) num "${arg:-10}"; ipc "{\"command\":[\"seek\",${arg:-10},\"relative\"]}" >/dev/null; echo "forward ${arg:-10}s";;
+		speed) num "$arg"; ipc "{\"command\":[\"set_property\",\"speed\",$arg]}" >/dev/null; echo "speed $arg";;
+		faster) ipc '{"command":["add","speed",0.25]}' >/dev/null; echo "faster";;
+		slower) ipc '{"command":["add","speed",-0.25]}' >/dev/null; echo "slower";;
+		quit) ipc '{"command":["quit"]}' >/dev/null; echo "quit";;
+		*) usage;;
+	esac
+else
+	command -v playerctl >/dev/null || { echo "no mpv, no playerctl"; exit 1; }
+	case $verb in
+		pause) playerctl pause;; play) playerctl play;; toggle) playerctl play-pause;;
+		back) num "${arg:-10}"; playerctl position "${arg:-10}-";;
+		forward) num "${arg:-10}"; playerctl position "${arg:-10}+";;
+		speed) echo "speed needs mpv"; exit 1;;
+		faster|slower) echo "$verb needs mpv"; exit 1;;
+		quit) playerctl stop;;
+		*) usage;;
+	esac 2>&1 | head -n1
+	echo "playerctl $verb"
+fi

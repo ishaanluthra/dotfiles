@@ -93,3 +93,16 @@ AI hotkeys default to Haiku to save usage (`AI_MODEL=sonnet` to override). Unmat
 | Alt+Shift+/ (Alt+?) | searchable cheatsheet of every shortcut, read live from dwm config.h |
 
 Neovim: lean IDE in config/nvim (lazy.nvim, native LSP, blink.cmp, treesitter, fzf-lua, oil, gitsigns, conform, which-key). `space ?` lists all nvim keys.
+
+## Ω — learning co-pilot (v6)
+
+| Key | Action |
+|---|---|
+| Super+Space | talk to Ω (press again to stop; auto-stops on silence). Local commands (pause, back 30, faster, open my X notes, new workspace for X, cinema, save that) cost no AI; questions go to Claude Haiku with the video transcript + topic as context, answered aloud + as a card + saved to the topic trail |
+| Super+Shift+Space | stop Ω speaking |
+| Super+q | Ω quiz on the current video/topic; misses go to ~/notes/review with a due date |
+| Alt+v | play copied link in mpv (subtitles fetched so Ω can read along); `[ ]` speed |
+| Alt+Shift+f | cinema mode (bar hidden + fullscreen) |
+| overlay | `omega-overlay`: click-through ice-blue edge glow + "Ω working" card while any Claude session runs (driven by claude-ping hooks). Build: `cd omega-overlay && make && make install` |
+
+Voice needs: `sudo pacman -S whisper-cpp` + ggml-base.en model in ~/.cache/omega/models, and optionally piper (AUR piper-tts-bin) + a voice in ~/.cache/omega/voices. Without them Ω falls back to typed input and espeak-ng. Daily AI call cap in ~/.config/omega/config.

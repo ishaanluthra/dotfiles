@@ -1,0 +1,68 @@
+#!/bin/bash
+# omega-play [url]: play in mpv w/ IPC socket, fetch subs -> text transcript
+url=${1:-}
+[ -z "$url" ] && url=$(xclip -o -selection clipboard 2>/dev/null | head -n1)
+case $url in http://*|https://*) ;; *) url=$(xclip -o -selection primary 2>/dev/null | head -n1);; esac
+url=${url//[$'\t\r ']/}
+case $url in http://*|https://*) ;; *) notify-send "Ω ✗" "no http(s) url in arg/clipboard/selection"; echo "no url" >&2; exit 1;; esac
+
+rt=${XDG_RUNTIME_DIR:-/tmp}/omega
+mkdir -p "$rt" && chmod 700 "$rt"
+sock=$rt/mpv.sock
+subs=${XDG_CACHE_HOME:-$HOME/.cache}/omega/subs
+mkdir -p "$subs"
+
+# replace any previous omega mpv
+if [ -S "$sock" ]; then
+	echo '{"command":["quit"]}' | socat -t0.2 - "UNIX-CONNECT:$sock" >/dev/null 2>&1
+	sleep 0.2
+fi
+rm -f "$sock"
+
+setsid -f mpv --force-window=immediate --input-ipc-server="$sock" \
+	--ytdl-format='bestvideo[height<=1080]+bestaudio/best[height<=1080]/best' \
+	--save-position-on-quit --hwdec=auto "$url" >/dev/null 2>&1
+
+vtt2txt() { # vtt -> "[mm:ss] text", dedupe rolling captions
+	awk '
+	function flush(   i,t) {
+		for (i = 1; i <= n; i++) {
+			t = L[i]
+			if (t == "" || t == last) continue
+			if (t in prev) continue
+			print "[" ts "] " t; last = t
+		}
+		delete prev; for (i = 1; i <= n; i++) prev[L[i]] = 1
+		n = 0
+	}
+	/^WEBVTT/ || /^Kind:/ || /^Language:/ || /^NOTE/ { next }
+	/-->/ { flush(); split($1, a, /[:.]/)
+		if (a[4] != "") { m = a[1]*60 + a[2]; s = a[3]+0 } else { m = a[1]+0; s = a[2]+0 }
+		ts = sprintf("%02d:%02d", m, s); incue = 1; next }
+	/^[[:space:]]*$/ { if (incue) flush(); incue = 0; next }
+	incue { t = $0; gsub(/<[^>]*>/, "", t); gsub(/&nbsp;/, " ", t); gsub(/&amp;/, "\\&", t); gsub(/&lt;/, "<", t); gsub(/&gt;/, ">", t)
+		gsub(/^[ \t]+|[ \t]+$/, "", t); L[++n] = t }
+	END { flush() }' "$1"
+}
+
+(
+	out=$(yt-dlp --no-playlist --skip-download --no-simulate --write-subs --write-auto-subs \
+		--sub-langs 'en.*' --sub-format vtt --print '%(id)s	%(title)s' \
+		-o "$subs/%(id)s" "$url" 2>"$rt/ytdlp.err")
+	rc=$?
+	if [ $rc -ne 0 ] && [ -z "$out" ]; then
+		if grep -qi 'unsupported url\|no video formats\|is not a valid' "$rt/ytdlp.err"; then
+			notify-send "Ω ✗" "yt-dlp can't handle this URL (unsupported)"
+		else
+			notify-send "Ω ✗" "yt-dlp failed: $(grep -m1 ERROR "$rt/ytdlp.err" | cut -c1-120)"
+		fi
+		exit 1
+	fi
+	id=${out%%$'\t'*}; title=${out#*$'\t'}
+	notify-send "Ω ▶ $title"
+	printf '{"id":"%s","url":"%s"}\n' "$id" "$url" > "$rt/current.json"
+	vtt=$subs/$id.en.vtt; [ -f "$vtt" ] || vtt=$(ls -1 "$subs/$id".en*.vtt 2>/dev/null | head -n1)
+	[ -n "$vtt" ] && vtt2txt "$vtt" > "$subs/$id.txt"
+) >/dev/null 2>&1 &
+disown
+exit 0
